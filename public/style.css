@@ -293,3 +293,26 @@ audio { width: 100%; }
 .noprev .muted { display: block; margin-top: 6px; }
 .notice { margin: 12px 0 0; padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, #f5a524 16%, var(--card)); color: var(--text); }
 .hbox { display: contents; }
+
+/* 4 даалгавартай видео цэс */
+.seg { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+@media (max-width: 480px) { .seg-btn { font-size: 12px; padding: 8px 2px; } }
+
+/* сонгосон дуу */
+.pickedaudio { display: grid; gap: 8px; margin: 12px 0 4px; padding: 10px 12px; background: var(--bg); border-radius: 12px; }
+.pickedaudio b { word-break: break-all; }
+.volume.single { grid-template-columns: minmax(0, 1fr); margin-top: 12px; }
+#task-music .check, #tab-image .check { margin-top: 10px; }
+
+/* зураг → видео */
+.thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; margin-bottom: 12px; }
+.thumb { position: relative; border-radius: 12px; overflow: hidden; background: var(--bg); border: 1.5px solid var(--line); }
+.thumb img { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; }
+.thumb .num { position: absolute; top: 6px; left: 6px; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 12px; font-weight: 700; border-radius: 8px; padding: 2px 7px; }
+.thumb .tools { display: grid; grid-template-columns: repeat(3, 1fr); }
+.thumb .tools button { border: 0; background: var(--card); color: var(--text); font: inherit; font-size: 16px; min-height: 38px; cursor: pointer; }
+.thumb .tools button:disabled { opacity: 0.3; cursor: default; }
+.thumb .tools button + button { border-left: 1px solid var(--line); }
+.modes.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 759px) { .modes.three { grid-template-columns: minmax(0, 1fr); } }
+.ipreview { display: block; max-width: 100%; max-height: 360px; margin: 0 auto; border-radius: 10px; background: #000; }
