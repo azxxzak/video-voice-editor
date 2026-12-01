@@ -24,7 +24,11 @@
   дууны хэмжээ (дБ), тэгшлэх, аажим эхлэх/дуусах, буцаах.
 - MP3 эсвэл WAV болгож татна.
 
-[ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) (видео, MP3) ба Web Audio API ашигласан. Framework, bundler байхгүй.
+**Хурд:** «Яг секундээр» тайрах болон монтажийг хөтөч дэмжвэл төхөөрөмжийн өөрийн видео кодлогчоор (WebCodecs,
+[Mediabunny](https://github.com/Vanilagy/mediabunny) сангаар) кодлодог тул ffmpeg.wasm-аас хэд дахин хурдан.
+Дэмжихгүй хөтөч эсвэл кодек (жишээ нь зарим HEVC) дээр автоматаар ffmpeg.wasm руу шилжинэ.
+
+[ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) (видео, MP3), [Mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0, өөрчлөөгүй) ба Web Audio API ашигласан. Framework, bundler байхгүй.
 Монтажийн шилжилт, текст, урьдчилж тоглуулах санааг [OpenReel](https://github.com/Augani/openreel-video), [FreeCut](https://github.com/walterlow/freecut), [Omniclip](https://github.com/omni-media/omniclip) зэрэг нээлттэй төслүүдээс авав (код хуулаагүй).
 
 ## Local дээр ажиллуулах
@@ -39,11 +43,11 @@ npm run dev        # public/vendor-ийг бэлтгээд http://localhost:5199
 1. GitHub repo-г Vercel дээр Import хийнэ.
 2. `vercel.json` нь Install `npm install`, Build `npm run build`, Output `public` гэж тохируулсан тул өөрчлөх шаардлагагүй.
 
-Build үед ffmpeg.wasm (~32 MB) `node_modules`-оос `public/vendor` руу хуулагддаг тул git-д хадгалагдахгүй.
+Build үед ffmpeg.wasm (~32 MB) ба Mediabunny `node_modules`-оос `public/vendor` руу хуулагддаг тул git-д хадгалагдахгүй.
 
 ## Тэмдэглэл
 
-- Файл хөтөчийн санах ойд боловсруулагддаг тул хэдэн зуун MB-аас бага видео сайн.
+- Файл таны төхөөрөмж дээр боловсруулагдана. «Яг секундээр» тайрсан урт видеог санах ойд нэг дор биш, хэсэгчлэн хадгалдаг.
 - Дахин кодлосон видео MP4 (H.264 + AAC) болно. «Хурдан горим» ба «Дуугүй болгох» нь анхны кодекийг хэвээр
   хадгалдаг тул гаралт анхны формат (жишээ нь `.webm`) хэвээр үлдэнэ.
 - Микрофон ашиглахад https эсвэл `localhost` хэрэгтэй (Vercel нь https).
@@ -52,6 +56,7 @@ Build үед ffmpeg.wasm (~32 MB) `node_modules`-оос `public/vendor` руу �
 
 # English
 
-Browser-based video trimmer ("crop both sides" / "cut the middle"), audio extractor, mute tool and
-voice recorder/editor, with a Mongolian UI. Everything runs client-side (ffmpeg.wasm + Web Audio).
+Browser-based video trimmer ("crop both sides" / "cut the middle"), audio extractor, mute tool,
+photo/video montage and voice recorder/editor, with a Mongolian UI. Everything runs client-side:
+WebCodecs via Mediabunny for fast hardware encoding, ffmpeg.wasm as the fallback, Web Audio for audio editing.
 `npm install && npm run dev`, deploy as a static site on Vercel (`vercel.json` included).

@@ -1,4 +1,4 @@
-// Copies the ffmpeg.wasm browser bundle from node_modules into public/vendor.
+// Copies the ffmpeg.wasm and Mediabunny browser bundles from node_modules into public/vendor.
 // Runs as the Vercel build step (and before `npm run dev`), so the 32MB wasm file never lives in git.
 const fs = require('fs');
 const path = require('path');
@@ -20,4 +20,8 @@ for (const [dir, names] of files) {
     fs.copyFileSync(path.join(dir, name), path.join(out, name));
   }
 }
-console.log('ffmpeg bundle copied to public/vendor');
+// Mediabunny (MPL-2.0, unmodified ES module) for WebCodecs-based fast encoding.
+// Saved as .js so every static host serves it with a JavaScript MIME type.
+fs.copyFileSync(nm('mediabunny/dist/bundles/mediabunny.min.mjs'), path.join(out, 'mediabunny.min.js'));
+fs.copyFileSync(nm('mediabunny/LICENSE'), path.join(out, 'mediabunny.LICENSE.txt'));
+console.log('ffmpeg and mediabunny bundles copied to public/vendor');

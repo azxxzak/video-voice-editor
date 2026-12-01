@@ -121,7 +121,9 @@ function setBar(p) {
 }
 const LOADING_ENGINE = 'Боловсруулагчийг ачаалж байна… (анх удаа ~30MB, түр хүлээнэ үү)';
 
+let busyJob = 0; // цуцалсан хуучин ажил шинэ ажлын цонхыг хаахгүйн тулд
 async function withBusy(label, fn) {
+  const job = ++busyJob;
   cancelled = false;
   $('#busyLabel').textContent = label;
   setBar(null);
@@ -129,7 +131,7 @@ async function withBusy(label, fn) {
   try {
     return await fn();
   } catch (err) {
-    if (!cancelled) {
+    if (!cancelled && job === busyJob) {
       console.error(err);
       const msg = String(err && err.message ? err.message : err);
       if (/memory|allocation|RangeError|OOM/i.test(msg)) {
@@ -144,12 +146,15 @@ async function withBusy(label, fn) {
     }
     return null;
   } finally {
-    progressCb = null;
-    $('#busy').hidden = true;
+    if (job === busyJob) {
+      progressCb = null;
+      $('#busy').hidden = true;
+    }
   }
 }
 $('#busyCancel').addEventListener('click', () => {
   cancelled = true;
+  busyJob++;
   resetFFmpeg();
   $('#busy').hidden = true;
   toast('Цуцаллаа');
@@ -520,9 +525,9 @@ function updateVideoUI() {
   const note = $('#vQNote');
   let text = '';
   if (exact) {
-    // хөтөч дотор 1080p ойролцоогоор бодит хугацаанаас 1.5 дахин хурдан кодлогддог
+    // 1080p: төхөөрөмжийн кодлогчоор (WebCodecs) бодит хугацаанаас ~8, ffmpeg.wasm-аар ~1.5 дахин хурдан
     const px = (vid.w || 1280) * (vid.h || 720);
-    const speed = Math.min(20, (1.5 * 1920 * 1080) / px);
+    const speed = Math.min(40, ((HAS_WC ? 8 : 1.5) * 1920 * 1080) / px);
     const mins = resultLen / speed / 60;
     text = mins < 1
       ? 'Яг секундээр: ойролцоогоор 1 минутаас бага хугацаа шаардана.'
@@ -739,9 +744,22 @@ $('#vExport').addEventListener('click', async () => {
     }
   }
 
-  const data = await withBusy(LOADING_ENGINE, () => runSteps(vid.file, steps, 'Видео үүсгэж байна…'));
+  // яг секундээр: эхлээд төхөөрөмжийн кодлогчоор (хэд дахин хурдан), болохгүй бол ffmpeg
+  const ranges = mode === 'keep'
+    ? [[start, end]]
+    : [start > 0.05 && [0, start], end < duration - 0.05 && [end, duration]].filter(Boolean);
+  const blob = await withBusy(fast ? LOADING_ENGINE : 'Видео үүсгэж байна…', async () => {
+    if (!fast) {
+      const r = await tryWC(() => wcCut(vid.file, ranges));
+      if (r !== FALLBACK) return r;
+      $('#busyLabel').textContent = LOADING_ENGINE;
+      setBar(null);
+    }
+    const data = await runSteps(vid.file, steps, 'Видео үүсгэж байна…');
+    return data && new Blob([data.buffer], { type: videoMime(ext) });
+  });
   const suffix = mode === 'keep' ? '_тайрсан' : '_таслсан';
-  if (data) addResult(new Blob([data.buffer], { type: videoMime(ext) }), baseName(vid.file.name) + suffix + '.' + ext, 'video');
+  if (blob) addResult(blob, baseName(vid.file.name) + suffix + '.' + ext, 'video');
 });
 
 const AUD = {
@@ -1743,6 +1761,7 @@ async function loadBitmap(file) {
     }
   }
 }
+let blurCv = null;
 // зураг/видео кадрыг W×H хүрээнд байрлуулна: «бүтэн» бол бүдэг дэвсгэртэй, «дүүргэх» бол тайрна
 function drawComposite(ctx, src, W, H, fit) {
   const w = src.videoWidth || src.width;
@@ -1752,14 +1771,28 @@ function drawComposite(ctx, src, W, H, fit) {
   if (!w || !h) return;
   const cover = Math.max(W / w, H / h);
   if (fit === 'fit') {
-    if ('filter' in ctx) {
-      ctx.save();
-      ctx.filter = `blur(${Math.round(Math.max(W, H) / 40)}px) brightness(0.55)`;
-      const cw = w * cover * 1.1;
-      const ch = h * cover * 1.1;
-      ctx.drawImage(src, (W - cw) / 2, (H - ch) / 2, cw, ch);
-      ctx.restore();
+    // бүдэг дэвсгэр: 12 дахин жижиг canvas дээр бүдгэрүүлээд томруулна (кадр бүрт хурдан)
+    const bw = Math.max(16, Math.round(W / 12));
+    const bh = Math.max(16, Math.round(H / 12));
+    if (!blurCv) blurCv = document.createElement('canvas');
+    if (blurCv.width !== bw || blurCv.height !== bh) {
+      blurCv.width = bw;
+      blurCv.height = bh;
     }
+    const b = blurCv.getContext('2d');
+    const c2 = Math.max(bw / w, bh / h) * 1.15;
+    b.fillStyle = '#000';
+    b.fillRect(0, 0, bw, bh);
+    const hasFilter = 'filter' in b;
+    if (hasFilter) b.filter = `blur(${Math.max(2, Math.round(Math.max(bw, bh) / 40))}px) brightness(0.55)`;
+    b.drawImage(src, (bw - w * c2) / 2, (bh - h * c2) / 2, w * c2, h * c2);
+    if (hasFilter) b.filter = 'none';
+    else { b.fillStyle = 'rgba(0,0,0,0.45)'; b.fillRect(0, 0, bw, bh); }
+    ctx.save();
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(blurCv, 0, 0, W, H);
+    ctx.restore();
     const s = Math.min(W / w, H / h);
     ctx.drawImage(src, (W - w * s) / 2, (H - h * s) / 2, w * s, h * s);
   } else {
@@ -2042,30 +2075,33 @@ function pvDrawItem(g, W, H, it) {
   }
   drawText(g, W, H, it.text);
 }
-// хоёр зүйлийн хоорондох шилжилт (p: 0 → 1); export-ийн xfade-тэй ойролцоо харагдана
-function pvDrawBlend(g, W, H, A, B, p) {
-  const t = transType;
+// хоёр зүйлийн хоорондох шилжилт (p: 0 → 1). Урьдчилж тоглуулагч ба хурдан export хоёулаа ашиглана.
+// dA, dB: (g) => тухайн зүйлийг 0,0,W,H-д зурна
+function drawBlend(g, W, H, t, dA, dB, p) {
   if (t === 'fadeblack' || t === 'fadewhite') {
-    pvDrawItem(g, W, H, p < 0.5 ? A : B);
+    (p < 0.5 ? dA : dB)(g);
     g.fillStyle = t === 'fadeblack' ? '#000' : '#fff';
     g.globalAlpha = p < 0.5 ? p * 2 : (1 - p) * 2;
     g.fillRect(0, 0, W, H);
     g.globalAlpha = 1;
   } else if (t === 'slideleft') {
-    g.save(); g.translate(-p * W, 0); pvDrawItem(g, W, H, A); g.restore();
-    g.save(); g.translate((1 - p) * W, 0); pvDrawItem(g, W, H, B); g.restore();
+    g.save(); g.translate(-p * W, 0); dA(g); g.restore();
+    g.save(); g.translate((1 - p) * W, 0); dB(g); g.restore();
   } else if (t === 'wipeleft') {
-    pvDrawItem(g, W, H, A);
-    g.save(); g.beginPath(); g.rect((1 - p) * W, 0, p * W, H); g.clip(); pvDrawItem(g, W, H, B); g.restore();
+    dA(g);
+    g.save(); g.beginPath(); g.rect((1 - p) * W, 0, p * W, H); g.clip(); dB(g); g.restore();
   } else if (t === 'circleopen') {
-    pvDrawItem(g, W, H, A);
-    g.save(); g.beginPath(); g.arc(W / 2, H / 2, (p * Math.hypot(W, H)) / 2, 0, Math.PI * 2); g.clip(); pvDrawItem(g, W, H, B); g.restore();
+    dA(g);
+    g.save(); g.beginPath(); g.arc(W / 2, H / 2, (p * Math.hypot(W, H)) / 2, 0, Math.PI * 2); g.clip(); dB(g); g.restore();
   } else {
-    pvDrawItem(g, W, H, A);
+    dA(g);
     g.globalAlpha = p;
-    pvDrawItem(g, W, H, B);
+    dB(g);
     g.globalAlpha = 1;
   }
+}
+function pvDrawBlend(g, W, H, A, B, p) {
+  drawBlend(g, W, H, transType, (gg) => pvDrawItem(gg, W, H, A), (gg) => pvDrawItem(gg, W, H, B), p);
 }
 function pvIndexAt(p, t) {
   let i = 0;
@@ -2347,6 +2383,11 @@ $('#iExport').addEventListener('click', async () => {
   const F = (x) => x.toFixed(3);
 
   const data = await withBusy('Бэлтгэж байна…', async () => {
+    // эхлээд төхөөрөмжийн кодлогчоор: урьдчилж тоглуулагчтай яг ижил кадруудыг зурж кодлоно
+    const wc = await tryWC(() => wcMontage({
+      list, plan, W, H, fit, tType, audio, audioDur: imgs.audioDur, keepVid, bgVol, loop, fade, fps: IMG_FPS,
+    }));
+    if (wc !== FALLBACK) return wc;
     // 1) зураг бүрийг W×H JPEG болгоно (тексттэй нь), видеоны текстийг тунгалаг PNG болгоно
     const cv = document.createElement('canvas');
     cv.width = W;
