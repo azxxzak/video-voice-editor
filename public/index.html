@@ -239,8 +239,19 @@
 
       <div id="iEditor" hidden>
         <div class="card">
+          <div class="player">
+            <canvas id="iPreview" class="ipreview"></canvas>
+            <div class="pctrl">
+              <button class="btn primary pbtn" id="iPlay" type="button" aria-label="Тоглуулах"><svg class="ic"><use href="#i-play"/></svg></button>
+              <input type="range" id="iSeek" min="0" max="1" step="0.01" value="0" aria-label="Хаана" />
+              <span class="ptime" id="iTime">0:00 / 0:00</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="card">
           <h2><span class="step">1</span> Дараалал</h2>
-          <p class="hint">← → дарж байрыг нь солино. <b>＋</b> дарвал тухайн зураг/видеоны <b>ард</b> шинээр оруулна. ✕ — хасна.</p>
+          <p class="hint">Зураг/видео дээр <b>дарж</b> засна (тайрах, текст, хугацаа). ← → байр солих, <b>＋</b> ард нь нэмэх, ✕ хасах.</p>
           <div class="thumbs" id="iThumbs"></div>
           <div class="row-tight">
             <button class="btn small ghost" id="iAddFirst" type="button">+ Эхэнд нэмэх</button>
@@ -257,7 +268,6 @@
           </label>
           <div class="pickedaudio" id="iAudioInfo" hidden>
             <div><b id="iAudioName"></b> <span class="muted" id="iAudioDur"></span> <button class="btn small ghost" id="iAudioClear" type="button">Хасах</button></div>
-            <audio id="iAudioPlayer" controls preload="metadata"></audio>
           </div>
           <div class="volume single" id="iBgVolWrap" hidden>
             <label for="iBgVol">Арын дууны хэмжээ: <b id="iBgVolV">100%</b></label>
@@ -280,10 +290,29 @@
               <div><b>Зураг бүр <input type="text" inputmode="decimal" id="iPer" value="5" class="inline-num" aria-label="Зураг бүрийн секунд" /> секунд</b><span class="muted">Арын дуу урт бол таслагдана, богино бол давтагдана.</span></div>
             </label>
           </div>
+          <p class="hint" style="margin-top: 10px">Тодорхой нэг зургийн хугацааг өөрчлөх бол тэр зураг дээр дарна.</p>
         </div>
 
         <div class="card">
-          <h2><span class="step">4</span> Видеоны хэлбэр</h2>
+          <h2><span class="step">4</span> Шилжилт</h2>
+          <p class="hint">Зураг, видео хооронд хэрхэн солигдох вэ (бүгдэд нь).</p>
+          <div class="chips" id="iTrans">
+            <button type="button" data-t="none">Байхгүй</button>
+            <button type="button" data-t="fade" class="on">Уусах</button>
+            <button type="button" data-t="fadeblack">Хар руу</button>
+            <button type="button" data-t="fadewhite">Цагаан руу</button>
+            <button type="button" data-t="slideleft">Гулсах</button>
+            <button type="button" data-t="wipeleft">Арчих</button>
+            <button type="button" data-t="circleopen">Тойрог</button>
+          </div>
+          <div class="volume single" id="iTransDurWrap">
+            <label for="iTransDur">Шилжилтийн урт: <b id="iTransDurV">0.8 сек</b></label>
+            <input type="range" id="iTransDur" min="0.3" max="2" step="0.1" value="0.8" />
+          </div>
+        </div>
+
+        <div class="card">
+          <h2><span class="step">5</span> Видеоны хэлбэр</h2>
           <div class="modes three">
             <label class="mode"><input type="radio" name="iAspect" value="16:9" checked /><div><b>Хэвтээ 16:9</b><span class="muted">YouTube, Facebook, компьютер</span></div></label>
             <label class="mode"><input type="radio" name="iAspect" value="9:16" /><div><b>Босоо 9:16</b><span class="muted">TikTok, Reels, Shorts</span></div></label>
@@ -293,10 +322,6 @@
             <label class="mode"><input type="radio" name="iFit" value="fit" checked /><div><b>Бүтэн харагдуулах</b><span class="muted">Зураг, видео бүтнээрээ харагдана, хоосон хэсгийг бүдэг дэвсгэрээр дүүргэнэ.</span></div></label>
             <label class="mode"><input type="radio" name="iFit" value="fill" /><div><b>Дэлгэц дүүргэх</b><span class="muted">Дэлгэцийг бүтэн дүүргэнэ, илүү гарсан хэсгийг тайрна.</span></div></label>
           </div>
-          <div id="iPreviewWrap">
-            <p class="hint" style="margin-top: 14px">Урьдчилан харах (эхний зураг):</p>
-            <canvas id="iPreview" class="ipreview"></canvas>
-          </div>
           <p class="summary" id="iSummary"></p>
           <div class="actionbar">
             <button class="btn primary big" id="iExport"><svg class="ic"><use href="#i-video"/></svg> Видео үүсгэх</button>
@@ -304,6 +329,69 @@
         </div>
 
         <div id="iResults"></div>
+      </div>
+
+      <!-- зураг/видео засах цонх -->
+      <div class="sheet-bg" id="iEditSheet" hidden>
+        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="eTitle">
+          <div class="sheet-head"><b id="eTitle">Засах</b><button class="btn small ghost" id="eClose" type="button" aria-label="Хаах">✕</button></div>
+          <div id="eVideoBox">
+            <video id="eVideo" controls playsinline preload="metadata"></video>
+            <p class="hint">Энэ клипийн аль хэсгийг ашиглах вэ?</p>
+            <div class="rangeinputs">
+            <div class="rangein">
+              <span class="lbl">Эхлэх</span>
+              <div class="mmss">
+                <input id="eFromM" type="text" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Эхлэх минут" />
+                <span class="u">мин</span>
+                <input id="eFromS" type="text" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Эхлэх секунд" />
+                <span class="u">сек</span>
+              </div>
+              <button class="btn small" id="eFromHere" type="button">Одоогийн цэг</button>
+            </div>
+            <div class="rangein">
+              <span class="lbl">Дуусах</span>
+              <div class="mmss">
+                <input id="eToM" type="text" inputmode="numeric" autocomplete="off" placeholder="0" aria-label="Дуусах минут" />
+                <span class="u">мин</span>
+                <input id="eToS" type="text" inputmode="decimal" autocomplete="off" placeholder="0" aria-label="Дуусах секунд" />
+                <span class="u">сек</span>
+              </div>
+              <button class="btn small" id="eToHere" type="button">Одоогийн цэг</button>
+            </div>
+            </div>
+            <p class="hint selhint" id="eLen"></p>
+          </div>
+          <div id="eImageBox">
+            <label class="field">Энэ зургийн хугацаа (секунд)
+              <input type="text" inputmode="decimal" id="eImgDur" placeholder="автомат" />
+            </label>
+          </div>
+          <h3 class="sheet-h3">Текст</h3>
+          <textarea id="eText" rows="2" placeholder="Энд бичнэ үү… (хоосон бол текстгүй)"></textarea>
+          <div class="erow"><span class="muted">Байрлал</span>
+            <div class="chips" data-k="pos"><button type="button" data-v="top">Дээр</button><button type="button" data-v="middle">Дунд</button><button type="button" data-v="bottom">Доор</button></div>
+          </div>
+          <div class="erow"><span class="muted">Хэмжээ</span>
+            <div class="chips" data-k="size"><button type="button" data-v="s">Жижиг</button><button type="button" data-v="m">Дунд</button><button type="button" data-v="l">Том</button></div>
+          </div>
+          <div class="erow"><span class="muted">Өнгө</span>
+            <div class="chips swatches" data-k="color">
+              <button type="button" data-v="#ffffff" style="--c:#ffffff" aria-label="Цагаан"></button>
+              <button type="button" data-v="#ffd60a" style="--c:#ffd60a" aria-label="Шар"></button>
+              <button type="button" data-v="#111111" style="--c:#111111" aria-label="Хар"></button>
+              <button type="button" data-v="#ff453a" style="--c:#ff453a" aria-label="Улаан"></button>
+              <button type="button" data-v="#0a84ff" style="--c:#0a84ff" aria-label="Цэнхэр"></button>
+            </div>
+          </div>
+          <label class="check"><input type="checkbox" id="eBox" checked /> Текстийн ард дэвсгэр</label>
+          <p class="hint" style="margin-top: 12px">Урьдчилж харах:</p>
+          <canvas id="ePreview" class="ipreview"></canvas>
+          <div class="sheet-actions">
+            <button class="btn ghost" id="eCancel" type="button">Болих</button>
+            <button class="btn primary" id="eSave" type="button">Хадгалах</button>
+          </div>
+        </div>
       </div>
     </section>
 

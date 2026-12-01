@@ -324,3 +324,43 @@ audio { width: 100%; }
 .thumb .dur { position: absolute; top: 6px; right: 6px; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 12px; font-weight: 700; border-radius: 8px; padding: 2px 7px; }
 .thumbs { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
 .inline-num { width: 3.4em; font: inherit; font-weight: 700; text-align: center; padding: 2px 4px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
+
+/* монтаж: урьдчилж тоглуулагч */
+.player .ipreview { width: 100%; max-height: 52vh; object-fit: contain; }
+.pctrl { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 10px; align-items: center; margin-top: 10px; }
+.pctrl input[type=range] { width: 100%; height: 32px; accent-color: var(--accent); }
+.pbtn { width: 48px; height: 48px; min-height: 48px; padding: 0; border-radius: 50%; }
+.ptime { font-variant-numeric: tabular-nums; font-size: 13.5px; color: var(--muted); white-space: nowrap; }
+
+/* chip сонголт */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips button {
+  font: inherit; font-size: 14px; font-weight: 600; color: var(--text); background: var(--bg);
+  border: 1.5px solid var(--line); border-radius: 999px; padding: 8px 14px; min-height: 40px; cursor: pointer;
+}
+.chips button.on { background: var(--accent); border-color: var(--accent); color: var(--accent-text); }
+.chips.swatches button { width: 40px; height: 40px; padding: 0; background: var(--c); border: 2px solid var(--line); }
+.chips.swatches button.on { outline: 3px solid var(--accent); outline-offset: 2px; background: var(--c); }
+#iTransDurWrap { margin-top: 14px; }
+
+/* thumb: дарж засах */
+.thumb .tmedia { position: relative; display: block; width: 100%; padding: 0; border: 0; background: none; cursor: pointer; }
+.thumb .tag { position: absolute; bottom: 6px; left: 6px; background: var(--accent); color: var(--accent-text); font-size: 11px; font-weight: 800; border-radius: 7px; padding: 2px 6px; }
+
+/* засах цонх (утсан дээр доороос гарна) */
+.sheet-bg { position: fixed; inset: 0; z-index: 25; background: rgba(8, 12, 24, 0.6); display: flex; align-items: flex-end; justify-content: center; }
+.sheet {
+  background: var(--card); width: 100%; max-width: 560px; max-height: 92dvh; overflow: auto;
+  border-radius: 20px 20px 0 0; padding: 16px 16px calc(16px + var(--safe));
+}
+@media (min-width: 760px) { .sheet-bg { align-items: center; } .sheet { border-radius: 20px; } }
+.sheet-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; font-size: 17px; }
+.sheet video { width: 100%; max-height: 34vh; }
+.sheet-h3 { margin: 16px 0 8px; }
+.sheet textarea {
+  width: 100%; font: inherit; font-size: 16px; color: var(--text); background: var(--bg);
+  border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; resize: vertical;
+}
+.erow { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 8px; align-items: center; margin-top: 10px; }
+.sheet-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin-top: 16px; position: sticky; bottom: 0; background: var(--card); padding-top: 8px; }
+.sheet #eImageBox .field input { font: inherit; font-size: 16px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); }
