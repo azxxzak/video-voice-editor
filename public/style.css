@@ -316,3 +316,11 @@ audio { width: 100%; }
 .modes.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (max-width: 759px) { .modes.three { grid-template-columns: minmax(0, 1fr); } }
 .ipreview { display: block; max-width: 100%; max-height: 360px; margin: 0 auto; border-radius: 10px; background: #000; }
+
+/* монтаж: зураг + видео */
+.thumb video { width: 100%; aspect-ratio: 1; object-fit: cover; display: block; background: #000; pointer-events: none; }
+.thumb .tools { grid-template-columns: repeat(4, 1fr); }
+.thumb .tools button { font-size: 15px; }
+.thumb .dur { position: absolute; top: 6px; right: 6px; background: rgba(0, 0, 0, 0.65); color: #fff; font-size: 12px; font-weight: 700; border-radius: 8px; padding: 2px 7px; }
+.thumbs { grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); }
+.inline-num { width: 3.4em; font: inherit; font-weight: 700; text-align: center; padding: 2px 4px; border: 1.5px solid var(--line); border-radius: 8px; background: var(--card); color: var(--text); }
