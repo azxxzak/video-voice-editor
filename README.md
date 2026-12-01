@@ -17,6 +17,12 @@
 - **Урьдчилж тоглуулах** — export хийхээс өмнө шилжилт, текст, дуутай нь тоглуулж харна.
 - **Шилжилт** — уусах, хар/цагаан руу, гулсах, арчих, тойрог (уртыг тохируулна).
 - **Засах цонх** — зураг/видео дээр дарж: видеог тайрах, зургийн хугацааг тусад нь тохируулах, текст нэмэх (байрлал, хэмжээ, өнгө, дэвсгэр).
+- **Зургийн хөдөлгөөн (Ken Burns)** — зураг аажим томрох, холдох, зүүн/баруун тийш гулсах (бүгдэд нь автоматаар эсвэл зураг тус бүрт).
+- **Өнгө, гэрэл** — Тод, Хар цагаан, Хуучин, Дулаан, Хүйтэн, Бүдэг шүүлтүүр; гэрэл, тодрол, өнгөний гулсуур; «бүгдэд нь» хэрэглэх.
+- **Эргүүлэх** — зураг, видеог 90° алхмаар эргүүлнэ.
+- **Хурд** — видео бичлэгийг 0.5×–3× болгоно, дууны өндөр нам өөрчлөгдөхгүй.
+- **Автоматаар хадгалах** — монтаж хөтөчийн санах ойд (IndexedDB) хадгалагдаж, хуудсыг хаасан ч дараа нь «Үргэлжлүүлэх» боломжтой.
+  500MB-аас том файлыг хадгалахгүй (сэргээхдээ дахин оруулна).
 
 **Дуу**
 - Файл оруулах эсвэл **микрофоноор хураах**.
@@ -26,9 +32,11 @@
 
 **Хурд:** «Яг секундээр» тайрах болон монтажийг хөтөч дэмжвэл төхөөрөмжийн өөрийн видео кодлогчоор (WebCodecs,
 [Mediabunny](https://github.com/Vanilagy/mediabunny) сангаар) кодлодог тул ffmpeg.wasm-аас хэд дахин хурдан.
+Хөтөч AAC дуу кодлож чадахгүй бол (Firefox, хуучин Safari) Mediabunny-ийн AAC кодлогчийн нэмэлтийг (~1MB) ачаална.
 Дэмжихгүй хөтөч эсвэл кодек (жишээ нь зарим HEVC) дээр автоматаар ffmpeg.wasm руу шилжинэ.
 
-[ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) (видео, MP3), [Mediabunny](https://github.com/Vanilagy/mediabunny) (MPL-2.0, өөрчлөөгүй) ба Web Audio API ашигласан. Framework, bundler байхгүй.
+[ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm) (видео, MP3), [Mediabunny](https://github.com/Vanilagy/mediabunny) ба
+`@mediabunny/aac-encoder` (MPL-2.0, өөрчлөөгүй; FFmpeg-ийн AAC кодлогч LGPL-2.1) болон Web Audio API ашигласан. Framework, bundler байхгүй.
 Монтажийн шилжилт, текст, урьдчилж тоглуулах санааг [OpenReel](https://github.com/Augani/openreel-video), [FreeCut](https://github.com/walterlow/freecut), [Omniclip](https://github.com/omni-media/omniclip) зэрэг нээлттэй төслүүдээс авав (код хуулаагүй).
 
 ## Local дээр ажиллуулах
@@ -43,7 +51,7 @@ npm run dev        # public/vendor-ийг бэлтгээд http://localhost:5199
 1. GitHub repo-г Vercel дээр Import хийнэ.
 2. `vercel.json` нь Install `npm install`, Build `npm run build`, Output `public` гэж тохируулсан тул өөрчлөх шаардлагагүй.
 
-Build үед ffmpeg.wasm (~32 MB) ба Mediabunny `node_modules`-оос `public/vendor` руу хуулагддаг тул git-д хадгалагдахгүй.
+Build үед ffmpeg.wasm (~32 MB), Mediabunny ба түүний AAC кодлогч (лицензийн файлуудтай нь) `node_modules`-оос `public/vendor` руу хуулагддаг тул git-д хадгалагдахгүй.
 
 ## Тэмдэглэл
 
@@ -57,6 +65,7 @@ Build үед ffmpeg.wasm (~32 MB) ба Mediabunny `node_modules`-оос `public/
 # English
 
 Browser-based video trimmer ("crop both sides" / "cut the middle"), audio extractor, mute tool,
-photo/video montage and voice recorder/editor, with a Mongolian UI. Everything runs client-side:
+photo/video montage (transitions, text, Ken Burns, color filters, rotate, clip speed with pitch-preserving audio,
+IndexedDB autosave) and voice recorder/editor, with a Mongolian UI. Everything runs client-side:
 WebCodecs via Mediabunny for fast hardware encoding, ffmpeg.wasm as the fallback, Web Audio for audio editing.
 `npm install && npm run dev`, deploy as a static site on Vercel (`vercel.json` included).

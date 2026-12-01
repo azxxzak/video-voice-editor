@@ -364,3 +364,19 @@ audio { width: 100%; }
 .erow { display: grid; grid-template-columns: 70px minmax(0, 1fr); gap: 8px; align-items: center; margin-top: 10px; }
 .sheet-actions { display: grid; grid-template-columns: 1fr 2fr; gap: 10px; margin-top: 16px; position: sticky; bottom: 0; background: var(--card); padding-top: 8px; }
 .sheet #eImageBox .field input { font: inherit; font-size: 16px; padding: 10px 12px; border: 1.5px solid var(--line); border-radius: 10px; background: var(--card); color: var(--text); }
+
+/* засах цонх: өнгө, гэрэл */
+.adjust { display: grid; gap: 6px; margin-top: 10px; }
+.adjust label { display: grid; grid-template-columns: 64px 34px minmax(0, 1fr); align-items: center; gap: 8px; font-size: 14px; }
+.adjust b { font-variant-numeric: tabular-nums; text-align: right; font-weight: 600; }
+.adjust input[type=range] { width: 100%; }
+.sheet .row-tight { margin-top: 12px; flex-wrap: wrap; }
+.thumb .tag.sp { left: auto; right: 6px; }
+.thumb .tmedia img, .thumb .tmedia video { transition: transform 0.2s; }
+.savedline { margin: 8px 0 0; font-size: 13px; }
+.restore { margin: 18px auto 0; max-width: 440px; display: grid; gap: 10px; text-align: left; padding: 14px 16px; border-radius: 14px; border: 1.5px solid var(--line); background: var(--card); }
+.restore .muted { display: block; font-size: 13px; margin-top: 2px; }
+.restore .row-tight { justify-content: flex-start; }
+.savedline.err { color: var(--cut); }
+.epv { position: sticky; top: -16px; z-index: 2; background: var(--card); padding: 4px 0 10px; margin-bottom: 6px; display: flex; justify-content: center; }
+.epv canvas { width: auto; max-width: 100%; max-height: 24vh; border-radius: 10px; }

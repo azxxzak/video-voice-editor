@@ -12,6 +12,81 @@ const HAS_WC = typeof VideoEncoder === 'function' && typeof VideoDecoder === 'fu
 const FALLBACK = Symbol('fallback');
 
 class NoWC extends Error {}
+
+const AAC_CFG = { numberOfChannels: 2, sampleRate: 48000, bitrate: 192000 };
+let aacExt = null;
+/** Хөтөч AAC кодлож чадахгүй бол (Firefox, хуучин Safari) Mediabunny-ийн WASM AAC кодлогчийг ачаална (~1MB). */
+async function ensureAac(M) {
+  if (await M.canEncodeAudio('aac', AAC_CFG)) return true;
+  try {
+    aacExt ||= import('./vendor/mediabunny-aac-encoder.min.js').then((m) => m.registerAacEncoder());
+    await aacExt;
+  } catch (e) {
+    console.warn('[webcodecs] AAC кодлогч ачаалж чадсангүй:', e);
+    aacExt = null;
+    return false;
+  }
+  return M.canEncodeAudio('aac', AAC_CFG);
+}
+
+/**
+ * Дууны өндөр нам (pitch) өөрчлөхгүйгээр хурдасгах/удаашруулах (WSOLA).
+ * speed > 1 бол богиносно. Ярианд сайн, хөгжимд бага зэрэг өнгө өөрчлөгдөж болно.
+ */
+function timeStretch(buf, speed) {
+  if (Math.abs(speed - 1) < 1e-3) return buf;
+  const N = 2048;
+  const HS = N / 2; // гаралтын алхам
+  const TOL = 480; // хамгийн сайн давхцлыг хайх хүрээ
+  const nch = buf.numberOfChannels;
+  const inLen = buf.length;
+  const outLen = Math.max(1, Math.round(inLen / speed));
+  const ins = [];
+  for (let c = 0; c < nch; c++) ins.push(buf.getChannelData(c));
+  const out = new AudioBuffer({ numberOfChannels: nch, length: outLen, sampleRate: buf.sampleRate });
+  if (inLen < N * 2) return out; // хэт богино: чимээгүй
+  const outs = [];
+  for (let c = 0; c < nch; c++) outs.push(new Float32Array(outLen + N));
+  const norm = new Float32Array(outLen + N);
+  const win = new Float32Array(N);
+  for (let n = 0; n < N; n++) win[n] = 0.5 - 0.5 * Math.cos((2 * Math.PI * n) / N);
+  // давхцлыг хайхад моно, 4 дахин сийрэг дээж
+  const mono = new Float32Array(inLen);
+  for (let c = 0; c < nch; c++) for (let n = 0; n < inLen; n++) mono[n] += ins[c][n];
+  const maxPos = inLen - N;
+  let prev = 0;
+  for (let k = 0; k * HS < outLen; k++) {
+    let pos = 0;
+    if (k > 0) {
+      const nominal = Math.round(k * HS * speed);
+      const nat = Math.min(maxPos, prev + HS); // өмнөх хэсгийн үргэлжлэл
+      const lo = Math.max(0, nominal - TOL);
+      const hi = Math.min(maxPos, nominal + TOL);
+      if (lo > hi) break;
+      let best = -Infinity;
+      pos = Math.min(hi, Math.max(lo, nominal));
+      for (let q = lo; q <= hi; q += 2) {
+        let sum = 0;
+        for (let n = 0; n < N; n += 4) sum += mono[q + n] * mono[nat + n];
+        if (sum > best) { best = sum; pos = q; }
+      }
+    }
+    const o = k * HS;
+    for (let c = 0; c < nch; c++) {
+      const src = ins[c];
+      const dst = outs[c];
+      for (let n = 0; n < N; n++) dst[o + n] += src[pos + n] * win[n];
+    }
+    for (let n = 0; n < N; n++) norm[o + n] += win[n];
+    prev = pos;
+  }
+  for (let c = 0; c < nch; c++) {
+    const d = outs[c];
+    for (let n = 0; n < outLen; n++) d[n] = norm[n] > 0.05 ? d[n] / norm[n] : d[n];
+    out.copyToChannel(d.subarray(0, outLen), c);
+  }
+  return out;
+}
 const CANCELLED = 'cancelled';
 // Одоогийн ажилд холбосон шалгагч: цуцалсан эсвэл шинэ ажил эхэлсэн бол зогсооно
 function jobCheck() {
@@ -122,7 +197,7 @@ async function wcCut(file, ranges) {
     if (at) {
       const codec = await at.getCodec();
       if (codec && format.getSupportedAudioCodecs().includes(codec)) aMode = 'copy';
-      else if ((await at.canDecode()) && (await M.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 192000 }))) aMode = 'aac';
+      else if ((await at.canDecode()) && (await ensureAac(M))) aMode = 'aac';
       else throw new NoWC('audio');
     }
 
@@ -303,34 +378,14 @@ async function wcMontage(o) {
       if (!music || !(await music.canDecode())) throw new NoWC('music');
     }
     const hasAudio = !!(music || atr.some(Boolean));
-    if (hasAudio && !(await M.canEncodeAudio('aac', { numberOfChannels: 2, sampleRate: 48000, bitrate: 192000 }))) throw new NoWC('aac');
+    if (hasAudio && !(await ensureAac(M))) throw new NoWC('aac');
 
-    // 2) зураг бүрийг (тексттэй нь) бүтэн хэмжээгээр нэг удаа зурна; видеоны текстийг тусад нь
-    const still = list.map(() => null);
-    const overlay = list.map(() => null);
-    const mk = () => {
-      const c = document.createElement('canvas');
-      c.width = W;
-      c.height = H;
-      return c;
-    };
+    // 2) зураг бүрийг (шүүлтүүр, эргүүлэлттэй нь) бүтэн хэмжээгээр нэг удаа зурна; текстийг тусад нь
+    const preps = [];
     for (let i = 0; i < list.length; i++) {
       checkCancel();
-      const it = list[i];
       $('#busyLabel').textContent = `Бэлтгэж байна… (${i + 1}/${list.length})`;
-      if (it.kind === 'image') {
-        const c = mk();
-        const g = c.getContext('2d');
-        const bmp = await loadBitmap(it.file);
-        drawComposite(g, bmp, W, H, fit);
-        if (bmp.close) bmp.close();
-        drawText(g, W, H, it.text);
-        still[i] = c;
-      } else if (it.text && it.text.text && it.text.text.trim()) {
-        const c = mk();
-        drawText(c.getContext('2d'), W, H, it.text);
-        overlay[i] = c;
-      }
+      preps.push(await prepItem(list[i], i, W, H, fit));
     }
 
     // 3) дууг Web Audio-гоор холино: арын дуу + бичлэг бүрийн өөрийн дуу (байрлалд нь)
@@ -358,7 +413,14 @@ async function wcMontage(o) {
       for (let i = 0; i < list.length; i++) {
         if (!atr[i]) continue;
         const ts = list[i].trimStart || 0;
-        const buf = await decodeTrackRange(M, oc, atr[i], ts, ts + lens[i], checkCancel);
+        const sp = itemSpeed(list[i]);
+        let buf = await decodeTrackRange(M, oc, atr[i], ts, ts + lens[i] * sp, checkCancel);
+        if (sp !== 1) {
+          $('#busyLabel').textContent = 'Дууны хурдыг өөрчилж байна…';
+          await new Promise((r) => setTimeout(r));
+          buf = timeStretch(buf, sp);
+        }
+        checkCancel();
         const s = oc.createBufferSource();
         s.buffer = buf;
         s.connect(master);
@@ -369,7 +431,9 @@ async function wcMontage(o) {
     }
 
     // 4) кадр бүрийг зурж кодлоно
-    const cv = mk();
+    const cv = document.createElement('canvas');
+    cv.width = W;
+    cv.height = H;
     const g = cv.getContext('2d', { alpha: false });
     const target = new M.BufferTarget();
     output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target });
@@ -396,21 +460,12 @@ async function wcMontage(o) {
     };
     const frameOf = async (i, local) => {
       if (list[i].kind !== 'video') return null;
-      if (!readers[i]) {
-        const ts = list[i].trimStart || 0;
-        readers[i] = frameReader(M, vtr[i], ts, ts + lens[i] + 0.5);
-      }
-      return readers[i].at((list[i].trimStart || 0) + local);
+      const ts = list[i].trimStart || 0;
+      const sp = itemSpeed(list[i]);
+      if (!readers[i]) readers[i] = frameReader(M, vtr[i], ts, ts + (lens[i] + 0.5) * sp);
+      return readers[i].at(ts + local * sp);
     };
-    const paint = (gg, i, frame) => {
-      if (still[i]) {
-        gg.drawImage(still[i], 0, 0);
-        return;
-      }
-      if (frame) drawComposite(gg, frame, W, H, fit);
-      else { gg.fillStyle = '#000'; gg.fillRect(0, 0, W, H); }
-      if (overlay[i]) gg.drawImage(overlay[i], 0, 0);
-    };
+    const paint = (gg, i, frame, local) => paintItem(gg, W, H, list[i], preps[i], frame, local / lens[i], fit);
 
     const N = Math.max(1, Math.round(total * fps));
     const prog = wcProgress('Видео үүсгэж байна…');
@@ -423,9 +478,10 @@ async function wcMontage(o) {
       if (Tp > 0 && local < Tp) {
         const fA = await frameOf(i - 1, local + lens[i - 1] - Tp);
         const fB = await frameOf(i, local);
-        drawBlend(g, W, H, tType, (gg) => paint(gg, i - 1, fA), (gg) => paint(gg, i, fB), local / Tp);
+        const lA = local + lens[i - 1] - Tp;
+        drawBlend(g, W, H, tType, (gg) => paint(gg, i - 1, fA, lA), (gg) => paint(gg, i, fB, local), local / Tp);
       } else {
-        paint(g, i, await frameOf(i, local));
+        paint(g, i, await frameOf(i, local), local);
       }
       // дууссан бичлэгийн задлагчийг хаана
       for (let j = 0; j < i; j++) {

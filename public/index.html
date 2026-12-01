@@ -6,6 +6,8 @@
   <meta name="theme-color" content="#2563eb" />
   <title>Видео ба дуу засагч</title>
   <link rel="stylesheet" href="style.css" />
+  <!-- AAC кодлогчийн нэмэлт нь "mediabunny" нэрээр импортолдог -->
+  <script type="importmap">{ "imports": { "mediabunny": "./vendor/mediabunny.min.js" } }</script>
 </head>
 <body>
   <!-- icons -->
@@ -235,6 +237,13 @@
           <input type="file" id="iFiles" accept="image/*,video/*" multiple hidden />
         </label>
         <p class="note">Олон файлыг нэг дор сонгож болно. Компьютер дээр энд чирж оруулж болно.</p>
+        <div class="restore" id="iRestore" hidden>
+          <div><b>Өмнөх ажил хадгалагдсан байна</b><span class="muted" id="iRestoreInfo"></span></div>
+          <div class="row-tight">
+            <button class="btn primary" id="iRestoreGo" type="button">Үргэлжлүүлэх</button>
+            <button class="btn ghost" id="iRestoreDrop" type="button">Устгах</button>
+          </div>
+        </div>
       </div>
 
       <div id="iEditor" hidden>
@@ -258,6 +267,7 @@
             <label class="btn small ghost">+ Төгсгөлд нэмэх<input type="file" id="iFiles2" accept="image/*,video/*" multiple hidden /></label>
           </div>
           <input type="file" id="iInsert" accept="image/*,video/*" multiple hidden />
+          <p class="hint savedline" id="iSaved" hidden></p>
         </div>
 
         <div class="card">
@@ -309,6 +319,7 @@
             <label for="iTransDur">Шилжилтийн урт: <b id="iTransDurV">0.8 сек</b></label>
             <input type="range" id="iTransDur" min="0.3" max="2" step="0.1" value="0.8" />
           </div>
+          <label class="check" id="iKbWrap"><input type="checkbox" id="iKb" checked /> Зургууд аажим томорч, хөдөлнө (Ken Burns)</label>
         </div>
 
         <div class="card">
@@ -335,6 +346,7 @@
       <div class="sheet-bg" id="iEditSheet" hidden>
         <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="eTitle">
           <div class="sheet-head"><b id="eTitle">Засах</b><button class="btn small ghost" id="eClose" type="button" aria-label="Хаах">✕</button></div>
+          <div class="epv"><canvas id="ePreview" class="ipreview" aria-label="Урьдчилж харах"></canvas></div>
           <div id="eVideoBox">
             <video id="eVideo" controls playsinline preload="metadata"></video>
             <p class="hint">Энэ клипийн аль хэсгийг ашиглах вэ?</p>
@@ -366,6 +378,48 @@
             <label class="field">Энэ зургийн хугацаа (секунд)
               <input type="text" inputmode="decimal" id="eImgDur" placeholder="автомат" />
             </label>
+            <h3 class="sheet-h3">Хөдөлгөөн</h3>
+            <div class="chips" data-e="kb">
+              <button type="button" data-v="auto">Автомат</button>
+              <button type="button" data-v="none">Байхгүй</button>
+              <button type="button" data-v="in">Томрох</button>
+              <button type="button" data-v="out">Холдох</button>
+              <button type="button" data-v="left">Зүүн тийш</button>
+              <button type="button" data-v="right">Баруун тийш</button>
+            </div>
+            <p class="hint" id="eKbHint"></p>
+          </div>
+          <div id="eSpeedBox">
+            <h3 class="sheet-h3">Хурд</h3>
+            <div class="chips" data-e="speed">
+              <button type="button" data-v="0.5">0.5×</button>
+              <button type="button" data-v="0.75">0.75×</button>
+              <button type="button" data-v="1">1×</button>
+              <button type="button" data-v="1.5">1.5×</button>
+              <button type="button" data-v="2">2×</button>
+              <button type="button" data-v="3">3×</button>
+            </div>
+            <p class="hint" id="eSpeedHint"></p>
+          </div>
+          <h3 class="sheet-h3">Өнгө, гэрэл</h3>
+          <div class="chips" data-e="f">
+            <button type="button" data-v="none">Байхгүй</button>
+            <button type="button" data-v="vivid">Тод</button>
+            <button type="button" data-v="bw">Хар цагаан</button>
+            <button type="button" data-v="sepia">Хуучин</button>
+            <button type="button" data-v="warm">Дулаан</button>
+            <button type="button" data-v="cool">Хүйтэн</button>
+            <button type="button" data-v="fade">Бүдэг</button>
+          </div>
+          <div class="adjust">
+            <label>Гэрэл <b id="eBV">0</b><input type="range" id="eB" min="-50" max="50" step="5" value="0" /></label>
+            <label>Тодрол <b id="eCV">0</b><input type="range" id="eC" min="-50" max="50" step="5" value="0" /></label>
+            <label>Өнгө <b id="eSV">0</b><input type="range" id="eS" min="-50" max="50" step="5" value="0" /></label>
+          </div>
+          <div class="row-tight">
+            <button class="btn small" id="eRot" type="button">↻ Эргүүлэх</button>
+            <button class="btn small ghost" id="eLookAll" type="button">Өнгийг бүгдэд нь</button>
+            <button class="btn small ghost" id="eLookReset" type="button">Анхны байдал</button>
           </div>
           <h3 class="sheet-h3">Текст</h3>
           <textarea id="eText" rows="2" placeholder="Энд бичнэ үү… (хоосон бол текстгүй)"></textarea>
@@ -385,8 +439,6 @@
             </div>
           </div>
           <label class="check"><input type="checkbox" id="eBox" checked /> Текстийн ард дэвсгэр</label>
-          <p class="hint" style="margin-top: 12px">Урьдчилж харах:</p>
-          <canvas id="ePreview" class="ipreview"></canvas>
           <div class="sheet-actions">
             <button class="btn ghost" id="eCancel" type="button">Болих</button>
             <button class="btn primary" id="eSave" type="button">Хадгалах</button>

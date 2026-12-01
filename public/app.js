@@ -1634,7 +1634,8 @@ $('#aExport').addEventListener('click', async () => {
 /* ------------------------------------------------------------------ */
 /* ЗУРАГ, ВИДЕО + ДУУ → ВИДЕО (монтаж)                                 */
 /* ------------------------------------------------------------------ */
-// item: { kind: 'image'|'video', file, url, dur, info, trimStart, trimEnd, imgDur, text }
+// item: { kind: 'image'|'video', file, fid, url, dur, info, trimStart, trimEnd, imgDur, text,
+//         look: {f, b, c, s} | null, rot: 0|90|180|270, kb: null(автомат)|'none'|'in'|'out'|'left'|'right', speed }
 const imgs = { list: [], audio: null, audioDur: 0 };
 const IMG_RE = /\.(jpe?g|png|webp|gif|bmp|avif|heic|heif)$/i;
 const VID_RE = /\.(mp4|mov|m4v|webm|mkv|avi|3gp)$/i;
@@ -1652,15 +1653,19 @@ let transType = 'fade';
 const transDur = () => +$('#iTransDur').value;
 let insertAt = null; // «＋» дарсан байрлал
 
+const itemSpeed = (it) => (it.kind === 'video' && it.speed > 0 ? it.speed : 1);
 const itemLen = (it, per) =>
-  it.kind === 'video' ? Math.max(0, (it.trimEnd == null ? it.dur : it.trimEnd) - it.trimStart) : it.imgDur == null ? per : it.imgDur;
+  it.kind === 'video'
+    ? Math.max(0, (it.trimEnd == null ? it.dur : it.trimEnd) - it.trimStart) / itemSpeed(it)
+    : it.imgDur == null ? per : it.imgDur;
+const newFid = () => 'f' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 function addItems(files, at = imgs.list.length) {
   const add = [...files].filter((f) => isImage(f) || isVideoFile(f));
   if (!add.length) return toast('Зураг эсвэл видео файл сонгоно уу.', true);
   const items = add.map((f) => ({
-    kind: isImage(f) ? 'image' : 'video', file: f, url: URL.createObjectURL(f),
-    dur: 0, info: null, trimStart: 0, trimEnd: null, imgDur: null, text: null,
+    kind: isImage(f) ? 'image' : 'video', file: f, fid: newFid(), url: URL.createObjectURL(f),
+    dur: 0, info: null, trimStart: 0, trimEnd: null, imgDur: null, text: null, look: null, rot: 0, kb: null, speed: 1,
   }));
   imgs.list.splice(clamp(at, 0, imgs.list.length), 0, ...items);
   showTab('image');
@@ -1715,12 +1720,18 @@ function renderImages() {
     const badge = it.kind === 'video'
       ? `<span class="dur">▶ ${len ? fmt(len).replace(/\.\d+$/, '') : '…'}${trimmed ? ' ✂' : ''}</span>`
       : it.imgDur != null ? `<span class="dur">${mmssText(it.imgDur)}</span>` : '';
+    const sp = itemSpeed(it);
     d.innerHTML = `<button type="button" class="tmedia" data-act="edit" aria-label="${i + 1}-р зүйлийг засах">${media}` +
-      `<span class="num">${i + 1}</span>${badge}${it.text ? '<span class="tag">T</span>' : ''}</button><div class="tools">` +
+      `<span class="num">${i + 1}</span>${badge}${it.text ? '<span class="tag">T</span>' : ''}` +
+      `${sp !== 1 ? `<span class="tag sp">${sp}×</span>` : ''}</button><div class="tools">` +
       '<button type="button" data-act="left" aria-label="Өмнө нь">←</button><button type="button" data-act="right" aria-label="Дараа нь">→</button>' +
       '<button type="button" data-act="add" aria-label="Ард нь нэмэх">＋</button><button type="button" data-act="del" aria-label="Хасах">✕</button></div>';
-    if (it.kind === 'image') d.querySelector('img').src = it.url;
-    else d.querySelector('video').src = it.url + `#t=${(it.trimStart || 0) + 0.1}`;
+    const el = d.querySelector(it.kind === 'image' ? 'img' : 'video');
+    if (it.kind === 'image') el.src = it.url;
+    else el.src = it.url + `#t=${(it.trimStart || 0) + 0.1}`;
+    const m = lookMatrix(it.look);
+    if (m) el.style.filter = fxUrl(m);
+    if (it.rot) el.style.transform = `rotate(${it.rot}deg)`;
     d.querySelector('[data-act=left]').disabled = i === 0;
     d.querySelector('[data-act=right]').disabled = i === imgs.list.length - 1;
     box.appendChild(d);
@@ -1763,9 +1774,24 @@ async function loadBitmap(file) {
 }
 let blurCv = null;
 // зураг/видео кадрыг W×H хүрээнд байрлуулна: «бүтэн» бол бүдэг дэвсгэртэй, «дүүргэх» бол тайрна
-function drawComposite(ctx, src, W, H, fit) {
-  const w = src.videoWidth || src.width;
-  const h = src.videoHeight || src.height;
+// rot: эх зураг/кадрыг цагийн зүүний дагуу эргүүлэх өнцөг (0, 90, 180, 270)
+function drawRotated(ctx, src, x, y, bw, bh, rot) {
+  if (!rot) return ctx.drawImage(src, x, y, bw, bh);
+  ctx.save();
+  ctx.translate(x + bw / 2, y + bh / 2);
+  ctx.rotate((rot * Math.PI) / 180);
+  const side = rot % 180 !== 0;
+  const dw = side ? bh : bw;
+  const dh = side ? bw : bh;
+  ctx.drawImage(src, -dw / 2, -dh / 2, dw, dh);
+  ctx.restore();
+}
+function drawComposite(ctx, src, W, H, fit, rot = 0) {
+  const sw = src.videoWidth || src.width;
+  const sh = src.videoHeight || src.height;
+  const side = rot % 180 !== 0;
+  const w = side ? sh : sw; // эргүүлсний дараах хэмжээ
+  const h = side ? sw : sh;
   ctx.fillStyle = '#000';
   ctx.fillRect(0, 0, W, H);
   if (!w || !h) return;
@@ -1785,7 +1811,7 @@ function drawComposite(ctx, src, W, H, fit) {
     b.fillRect(0, 0, bw, bh);
     const hasFilter = 'filter' in b;
     if (hasFilter) b.filter = `blur(${Math.max(2, Math.round(Math.max(bw, bh) / 40))}px) brightness(0.55)`;
-    b.drawImage(src, (bw - w * c2) / 2, (bh - h * c2) / 2, w * c2, h * c2);
+    drawRotated(b, src, (bw - w * c2) / 2, (bh - h * c2) / 2, w * c2, h * c2, rot);
     if (hasFilter) b.filter = 'none';
     else { b.fillStyle = 'rgba(0,0,0,0.45)'; b.fillRect(0, 0, bw, bh); }
     ctx.save();
@@ -1794,9 +1820,9 @@ function drawComposite(ctx, src, W, H, fit) {
     ctx.drawImage(blurCv, 0, 0, W, H);
     ctx.restore();
     const s = Math.min(W / w, H / h);
-    ctx.drawImage(src, (W - w * s) / 2, (H - h * s) / 2, w * s, h * s);
+    drawRotated(ctx, src, (W - w * s) / 2, (H - h * s) / 2, w * s, h * s, rot);
   } else {
-    ctx.drawImage(src, (W - w * cover) / 2, (H - h * cover) / 2, w * cover, h * cover);
+    drawRotated(ctx, src, (W - w * cover) / 2, (H - h * cover) / 2, w * cover, h * cover, rot);
   }
 }
 const TEXT_SIZES = { s: 0.055, m: 0.075, l: 0.1 };
@@ -1847,6 +1873,232 @@ function drawText(ctx, W, H, tx) {
   });
   ctx.restore();
 }
+/* ---- өнгө, гэрэл (шүүлтүүр) ----
+ * Бүгдийг 3×4 матрицаар (RGB + тогтмол, 0..1) илэрхийлнэ. Canvas дээр SVG feColorMatrix-ээр (хурдан),
+ * дэмжихгүй хөтөчид пиксел бүрээр, ffmpeg-д colorchannelmixer-ээр яг ижил томьёогоор хэрэглэнэ. */
+const LOOK_NAMES = { none: 'Байхгүй', vivid: 'Тод', bw: 'Хар цагаан', sepia: 'Хуучин', warm: 'Дулаан', cool: 'Хүйтэн', fade: 'Бүдэг' };
+const MI = () => [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]];
+function mmul(A, B) {
+  // эхлээд B, дараа нь A
+  return A.map((r) => [0, 1, 2, 3].map((j) => r[0] * B[0][j] + r[1] * B[1][j] + r[2] * B[2][j] + (j === 3 ? r[3] : 0)));
+}
+const mDiag = (r, g, b, o = 0) => [[r, 0, 0, o], [0, g, 0, o], [0, 0, b, o]];
+const mContrast = (c) => mDiag(c, c, c, 0.5 - 0.5 * c);
+function mSat(v) {
+  return [
+    [0.213 + 0.787 * v, 0.715 - 0.715 * v, 0.072 - 0.072 * v, 0],
+    [0.213 - 0.213 * v, 0.715 + 0.285 * v, 0.072 - 0.072 * v, 0],
+    [0.213 - 0.213 * v, 0.715 - 0.715 * v, 0.072 + 0.928 * v, 0],
+  ];
+}
+function mSepia(a) {
+  const k = 1 - a;
+  return [
+    [0.393 + 0.607 * k, 0.769 - 0.769 * k, 0.189 - 0.189 * k, 0],
+    [0.349 - 0.349 * k, 0.686 + 0.314 * k, 0.168 - 0.168 * k, 0],
+    [0.272 - 0.272 * k, 0.534 - 0.534 * k, 0.131 + 0.869 * k, 0],
+  ];
+}
+const LOOK_PRESETS = {
+  vivid: () => mmul(mContrast(1.08), mSat(1.45)),
+  bw: () => mmul(mContrast(1.12), mSat(0)),
+  sepia: () => mmul(mContrast(0.95), mSepia(0.85)),
+  warm: () => mmul(mDiag(1.08, 1.0, 0.86), mSat(1.1)),
+  cool: () => mmul(mDiag(0.9, 0.98, 1.1), mSat(0.95)),
+  fade: () => mmul(mDiag(1, 1, 1, 0.04), mmul(mContrast(0.82), mSat(0.8))),
+};
+const isPlainLook = (l) => !l || ((l.f || 'none') === 'none' && !l.b && !l.c && !l.s);
+// look: { f: шүүлтүүр, b: гэрэл, c: тодрол, s: өнгө (-50..50) } → матриц (өөрчлөлтгүй бол null)
+function lookMatrix(l) {
+  if (isPlainLook(l)) return null;
+  let m = LOOK_PRESETS[l.f] ? LOOK_PRESETS[l.f]() : MI();
+  if (l.s) m = mmul(mSat(1 + l.s / 100), m);
+  if (l.c) m = mmul(mContrast(1 + l.c / 100), m);
+  if (l.b) m = mmul(mDiag(1 + l.b / 100, 1 + l.b / 100, 1 + l.b / 100), m);
+  return m;
+}
+let fxSvg = null;
+const fxIds = new Map();
+function fxUrl(m) {
+  const key = m.map((r) => r.map((v) => v.toFixed(4)).join(' ')).join(',');
+  let id = fxIds.get(key);
+  if (!id) {
+    const NS = 'http://www.w3.org/2000/svg';
+    if (!fxSvg) {
+      fxSvg = document.createElementNS(NS, 'svg');
+      fxSvg.setAttribute('width', '0');
+      fxSvg.setAttribute('height', '0');
+      fxSvg.setAttribute('aria-hidden', 'true');
+      fxSvg.style.position = 'absolute';
+      document.body.appendChild(fxSvg);
+    }
+    id = 'fx' + fxIds.size;
+    const f = document.createElementNS(NS, 'filter');
+    f.setAttribute('id', id);
+    f.setAttribute('color-interpolation-filters', 'sRGB');
+    const cm = document.createElementNS(NS, 'feColorMatrix');
+    cm.setAttribute('type', 'matrix');
+    cm.setAttribute('values', m.map((r) => `${r[0]} ${r[1]} ${r[2]} 0 ${r[3]}`).join(' ') + ' 0 0 0 1 0');
+    f.appendChild(cm);
+    fxSvg.appendChild(f);
+    fxIds.set(key, id);
+  }
+  return `url(#${id})`;
+}
+// canvas-ийн шүүлтүүр url(#...) ажилладаг эсэхийг нэг удаа шалгана
+let fxCanvasOK = null;
+function fxCanvasWorks() {
+  if (fxCanvasOK != null) return fxCanvasOK;
+  try {
+    const a = document.createElement('canvas');
+    a.width = a.height = 4;
+    const ga = a.getContext('2d');
+    ga.fillStyle = '#ff0000';
+    ga.fillRect(0, 0, 4, 4);
+    const b = document.createElement('canvas');
+    b.width = b.height = 4;
+    const gb = b.getContext('2d', { willReadFrequently: true });
+    gb.filter = fxUrl([[0, 0, 0, 0], [0, 0, 0, 0], [1, 0, 0, 0]]); // улааныг цэнхэр болгоно
+    gb.drawImage(a, 0, 0);
+    const d = gb.getImageData(1, 1, 1, 1).data;
+    fxCanvasOK = d[2] > 200 && d[0] < 50;
+  } catch {
+    fxCanvasOK = false;
+  }
+  return fxCanvasOK;
+}
+function pixelLook(c, m) {
+  const g = c.getContext('2d');
+  const img = g.getImageData(0, 0, c.width, c.height);
+  const a = img.data;
+  const [r0, r1, r2, r3] = m[0];
+  const [g0, g1, g2, g3] = m[1];
+  const [b0, b1, b2, b3] = m[2];
+  for (let i = 0; i < a.length; i += 4) {
+    const r = a[i], gg = a[i + 1], b = a[i + 2];
+    a[i] = r0 * r + r1 * gg + r2 * b + r3 * 255;
+    a[i + 1] = g0 * r + g1 * gg + g2 * b + g3 * 255;
+    a[i + 2] = b0 * r + b1 * gg + b2 * b + b3 * 255;
+  }
+  g.putImageData(img, 0, 0);
+}
+const newCanvas = (w, h) => {
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  return c;
+};
+// c canvas-д шүүлтүүр хэрэглэсэн шинэ (эсвэл тэр) canvas буцаана
+function lookCanvas(c, m) {
+  if (!m) return c;
+  if (fxCanvasWorks()) {
+    const o = newCanvas(c.width, c.height);
+    const g = o.getContext('2d');
+    g.filter = fxUrl(m);
+    g.drawImage(c, 0, 0);
+    return o;
+  }
+  pixelLook(c, m);
+  return c;
+}
+// ffmpeg-ийн шүүлтүүр (тогтмол хэсгийг alpha=255 сувгаар нэмнэ)
+function lookFF(m) {
+  if (!m) return '';
+  const v = (x) => (Math.abs(x) < 1e-6 ? '0' : x.toFixed(4));
+  const ch = ['r', 'g', 'b'];
+  const parts = [];
+  m.forEach((row, i) => {
+    ch.forEach((c, j) => parts.push(`${ch[i]}${c}=${v(row[j])}`));
+    parts.push(`${ch[i]}a=${v(row[3])}`);
+  });
+  return `format=rgba,colorchannelmixer=${parts.join(':')}:aa=1,`;
+}
+const ROT_FF = { 90: 'transpose=1,', 180: 'hflip,vflip,', 270: 'transpose=2,' };
+
+/* ---- Ken Burns (зургийг аажим томруулах, хөдөлгөх) ---- */
+const KBZ = 1.15; // хамгийн их томрол
+const KB_AUTO = ['in', 'right', 'out', 'left'];
+const KB_NAMES = { none: 'Байхгүй', in: 'Томрох', out: 'Холдох', left: 'Зүүн тийш', right: 'Баруун тийш' };
+const kbGlobal = () => $('#iKb').checked;
+const kbOf = (it, i) => (it.kind !== 'image' ? 'none' : it.kb != null ? it.kb : kbGlobal() ? KB_AUTO[i % KB_AUTO.length] : 'none');
+// bw×bh хэмжээтэй (KBZ дахин том) зургийн аль хэсгийг харуулах вэ (p: 0..1)
+function kbParams(mode, p) {
+  p = clamp(p, 0, 1);
+  const m = (1 - 1 / KBZ) / 2;
+  if (mode === 'in') return { z: 1 + (KBZ - 1) * p, cx: 0.5 };
+  if (mode === 'out') return { z: KBZ - (KBZ - 1) * p, cx: 0.5 };
+  if (mode === 'right') return { z: KBZ, cx: 0.5 - m + 2 * m * p };
+  if (mode === 'left') return { z: KBZ, cx: 0.5 + m - 2 * m * p };
+  return { z: 1, cx: 0.5 };
+}
+// ffmpeg zoompan-ийн илэрхийлэл (on: гаралтын кадрын дугаар)
+function kbFF(mode, off, nf, W, H) {
+  const p = `min(1,max(0,(on+${off})/${nf}))`;
+  const m = ((1 - 1 / KBZ) / 2).toFixed(5);
+  const z = mode === 'in' ? `1+${(KBZ - 1).toFixed(3)}*${p}` : mode === 'out' ? `${KBZ}-${(KBZ - 1).toFixed(3)}*${p}` : `${KBZ}`;
+  const cx = mode === 'right' ? `(0.5-${m}+2*${m}*${p})` : mode === 'left' ? `(0.5+${m}-2*${m}*${p})` : '0.5';
+  return `zoompan=z='${z}':x='${cx}*iw-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=${W}x${H}:fps=${IMG_FPS}`;
+}
+
+/* ---- нэг зүйлийг зурах (урьдчилж тоглуулагч ба хурдан export хоёулаа) ---- */
+// зургийг шүүлтүүр, эргүүлэлттэй нь нэг удаа бэлтгэнэ; текстийг тусдаа тунгалаг давхаргаар
+async function prepItem(it, i, W, H, fit) {
+  const out = { kb: kbOf(it, i), base: null, txt: null };
+  if (it.text && it.text.text && it.text.text.trim()) {
+    out.txt = newCanvas(W, H);
+    drawText(out.txt.getContext('2d'), W, H, it.text);
+  }
+  if (it.kind === 'image') {
+    const k = out.kb === 'none' ? 1 : KBZ;
+    const c = newCanvas(Math.round(W * k), Math.round(H * k));
+    const bmp = await loadBitmap(it.file);
+    drawComposite(c.getContext('2d'), bmp, c.width, c.height, fit, it.rot || 0);
+    if (bmp.close) bmp.close();
+    out.base = lookCanvas(c, lookMatrix(it.look));
+  }
+  return out;
+}
+let frameCv = null;
+// видеоны кадрыг (эргүүлж, шүүлтүүртэй) W×H хүрээнд зурна
+function paintFrame(g, src, W, H, fit, rot, m) {
+  if (!m) return drawComposite(g, src, W, H, fit, rot);
+  if (!frameCv) frameCv = newCanvas(W, H);
+  if (frameCv.width !== W || frameCv.height !== H) {
+    frameCv.width = W;
+    frameCv.height = H;
+  }
+  drawComposite(frameCv.getContext('2d'), src, W, H, fit, rot);
+  if (fxCanvasWorks()) {
+    g.save();
+    g.filter = fxUrl(m);
+    g.drawImage(frameCv, 0, 0, W, H);
+    g.restore();
+  } else {
+    pixelLook(frameCv, m);
+    g.drawImage(frameCv, 0, 0, W, H);
+  }
+}
+// p: зүйлийн доторх явц (0..1), src: видеоны кадр (эсвэл <video>)
+function paintItem(g, W, H, it, prep, src, p, fit) {
+  if (it.kind === 'image') {
+    const b = prep && prep.base;
+    if (!b) {
+      g.fillStyle = '#000';
+      g.fillRect(0, 0, W, H);
+    } else if (prep.kb !== 'none') {
+      const { z, cx } = kbParams(prep.kb, p);
+      const sw = b.width / z;
+      const sh = b.height / z;
+      g.drawImage(b, cx * b.width - sw / 2, (b.height - sh) / 2, sw, sh, 0, 0, W, H);
+    } else g.drawImage(b, 0, 0, W, H);
+  } else if (src) {
+    paintFrame(g, src, W, H, fit, it.rot || 0, lookMatrix(it.look));
+  } else {
+    g.fillStyle = '#000';
+    g.fillRect(0, 0, W, H);
+  }
+  if (prep && prep.txt) g.drawImage(prep.txt, 0, 0, W, H);
+}
 // видео бичлэгийг ижил W×H болгох шүүлтүүр; sfx нь нэг шүүлтүүрт хоёр удаа орох үеийн нэр давхцахаас сэргийлнэ
 function videoFitFilter(W, H, fit, sfx = '') {
   if (fit === 'fill') return `scale=${W}:${H}:force_original_aspect_ratio=increase,crop=${W}:${H},setsar=1`;
@@ -1894,6 +2146,7 @@ function montagePlan() {
 }
 
 function updateImageUI() {
+  scheduleSave();
   const p = montagePlan();
   const [W, H] = iAspect();
   const s = $('#iSummary');
@@ -1903,6 +2156,7 @@ function updateImageUI() {
   $('#iDurCard').hidden = !p.autoImgs;
   $('#iDurFitWrap').hidden = !imgs.audio; // дуугүй бол «дууны уртад тааруулах» утгагүй
   $('#iTransDurWrap').hidden = transType === 'none';
+  $('#iKbWrap').hidden = !p.nImg;
   if (!imgs.audio) document.querySelector('input[name=iDur][value=fixed]').checked = true;
   if (!imgs.list.length) return (s.textContent = '');
   if (p.pending || (imgs.audio && !imgs.audioDur)) return (s.textContent = 'Уртыг уншиж байна…');
@@ -1961,6 +2215,10 @@ $('#iTrans').addEventListener('click', (e) => {
   updateImageUI();
   pvInvalidate();
 });
+$('#iKb').addEventListener('change', () => {
+  updateImageUI();
+  pvInvalidate();
+});
 $('#iTransDur').addEventListener('input', () => {
   $('#iTransDurV').textContent = (+$('#iTransDur').value).toFixed(1) + ' сек';
   updateImageUI();
@@ -1972,6 +2230,7 @@ $('#iAudio').addEventListener('change', async (e) => {
   e.target.value = '';
   if (!f) return;
   imgs.audio = f;
+  imgs.audioFid = newFid();
   imgs.audioDur = 0;
   $('#iAudioInfo').hidden = false;
   $('#iAudioName').textContent = f.name;
@@ -2024,26 +2283,20 @@ async function pvPrepare() {
   pvCanvas.width = w;
   pvCanvas.height = h;
   const fit = iFit();
-  for (const it of imgs.list) {
+  for (let i = 0; i < imgs.list.length; i++) {
+    const it = imgs.list[i];
     if (tok !== pv.prepTok) return false;
-    if (it.kind === 'image') {
-      const key = `${w}x${h}:${fit}:${JSON.stringify(it.text)}`;
-      if (it._pv && it._pvKey === key) continue;
+    const key = `${w}x${h}:${fit}:${kbOf(it, i)}:${it.rot}:${JSON.stringify([it.text, it.look])}`;
+    if (!(it._pv && it._pvKey === key)) {
       try {
-        const bmp = await loadBitmap(it.file);
-        const c = document.createElement('canvas');
-        c.width = w;
-        c.height = h;
-        const g = c.getContext('2d');
-        drawComposite(g, bmp, w, h, fit);
-        drawText(g, w, h, it.text);
-        if (bmp.close) bmp.close();
-        it._pv = c;
+        it._pv = await prepItem(it, i, w, h, fit);
         it._pvKey = key;
       } catch (e) {
+        it._pv = null;
         toast(e.message, true);
       }
-    } else if (!it._v) {
+    }
+    if (it.kind === 'video' && !it._v) {
       const v = document.createElement('video');
       v.playsInline = true;
       v.preload = 'auto';
@@ -2056,15 +2309,12 @@ async function pvPrepare() {
   }
   return tok === pv.prepTok;
 }
-function pvDrawItem(g, W, H, it) {
-  if (it.kind === 'image') {
-    if (it._pv) g.drawImage(it._pv, 0, 0, W, H);
-    else { g.fillStyle = '#000'; g.fillRect(0, 0, W, H); }
-    return;
-  }
+function pvDrawItem(g, W, H, i, t) {
+  const it = imgs.list[i];
+  const p = pv.plan.lens[i] ? (t - pv.plan.starts[i]) / pv.plan.lens[i] : 0;
   const v = it._v;
-  if (v && v.readyState >= 2 && !v.error) {
-    drawComposite(g, v, W, H, iFit());
+  if (it.kind === 'image' || (v && v.readyState >= 2 && !v.error)) {
+    paintItem(g, W, H, it, it._pv, it.kind === 'video' ? v : null, p, iFit());
   } else {
     g.fillStyle = '#111';
     g.fillRect(0, 0, W, H);
@@ -2072,8 +2322,8 @@ function pvDrawItem(g, W, H, it) {
     g.font = `600 ${Math.round(H / 18)}px system-ui, sans-serif`;
     g.textAlign = 'center';
     g.fillText(v && v.error ? 'Энэ видеог урьдчилж харах боломжгүй' : '…', W / 2, H / 2);
+    if (it._pv && it._pv.txt) g.drawImage(it._pv.txt, 0, 0, W, H);
   }
-  drawText(g, W, H, it.text);
 }
 // хоёр зүйлийн хоорондох шилжилт (p: 0 → 1). Урьдчилж тоглуулагч ба хурдан export хоёулаа ашиглана.
 // dA, dB: (g) => тухайн зүйлийг 0,0,W,H-д зурна
@@ -2100,8 +2350,8 @@ function drawBlend(g, W, H, t, dA, dB, p) {
     g.globalAlpha = 1;
   }
 }
-function pvDrawBlend(g, W, H, A, B, p) {
-  drawBlend(g, W, H, transType, (gg) => pvDrawItem(gg, W, H, A), (gg) => pvDrawItem(gg, W, H, B), p);
+function pvDrawBlend(g, W, H, i, t, p) {
+  drawBlend(g, W, H, transType, (gg) => pvDrawItem(gg, W, H, i - 1, t), (gg) => pvDrawItem(gg, W, H, i, t), p);
 }
 function pvIndexAt(p, t) {
   let i = 0;
@@ -2121,8 +2371,8 @@ function pvDraw(t) {
   const i = pvIndexAt(p, t);
   const local = t - p.starts[i];
   const Tprev = i > 0 ? p.trans[i - 1] : 0;
-  if (Tprev > 0 && local < Tprev) pvDrawBlend(g, W, H, imgs.list[i - 1], imgs.list[i], local / Tprev);
-  else pvDrawItem(g, W, H, imgs.list[i]);
+  if (Tprev > 0 && local < Tprev) pvDrawBlend(g, W, H, i, t, local / Tprev);
+  else pvDrawItem(g, W, H, i, t);
   $('#iSeek').value = t;
   $('#iTime').textContent = `${fmt(t).replace(/\.\d+$/, '')} / ${fmt(p.total).replace(/\.\d+$/, '')}`;
 }
@@ -2138,13 +2388,15 @@ function pvSyncVideos(t, playing) {
       if (!v.paused) v.pause();
       return;
     }
-    const want = it.trimStart + Math.max(0, t - p.starts[j]);
+    const sp = itemSpeed(it);
+    const want = it.trimStart + Math.max(0, t - p.starts[j]) * sp;
     v.muted = !keep;
+    if (v.playbackRate !== sp) v.playbackRate = sp;
     if (playing) {
       if (v.paused) {
         v.currentTime = want;
         v.play().catch(() => {});
-      } else if (Math.abs(v.currentTime - want) > 0.35) v.currentTime = want;
+      } else if (Math.abs(v.currentTime - want) > 0.35 * sp) v.currentTime = want;
     } else if (Math.abs(v.currentTime - want) > 0.04) {
       v.currentTime = want;
     }
@@ -2243,16 +2495,48 @@ const EF = {
   to: { m: $('#eToM'), s: $('#eToS') },
 };
 const eVideo = $('#eVideo');
-let edit = null; // { i, text }
+let edit = null; // { i, text, look, rot, kb, speed }
 function chipsSet(k, v) {
   document.querySelectorAll(`#iEditSheet .chips[data-k=${k}] button`).forEach((b) => b.classList.toggle('on', b.dataset.v === v));
+}
+function eChipsSet(k, v) {
+  document.querySelectorAll(`#iEditSheet .chips[data-e=${k}] button`).forEach((b) => b.classList.toggle('on', b.dataset.v === String(v)));
+}
+const PLAIN_LOOK = () => ({ f: 'none', b: 0, c: 0, s: 0 });
+function showEditLook() {
+  const l = edit.look;
+  eChipsSet('f', l.f);
+  for (const k of ['b', 'c', 's']) {
+    $('#e' + k.toUpperCase()).value = l[k];
+    $('#e' + k.toUpperCase() + 'V').textContent = (l[k] > 0 ? '+' : '') + l[k];
+  }
+  $('#eRot').textContent = `↻ Эргүүлэх${edit.rot ? ` (${edit.rot}°)` : ''}`;
+}
+function showEditMotion() {
+  const it = imgs.list[edit.i];
+  eChipsSet('kb', edit.kb == null ? 'auto' : edit.kb);
+  const auto = kbOf({ kind: 'image', kb: null }, edit.i);
+  $('#eKbHint').textContent = edit.kb == null
+    ? `Автомат: ${kbGlobal() ? `«${KB_NAMES[auto]}»` : 'хөдөлгөөнгүй'} («Шилжилт» хэсгийн Ken Burns тохиргоог дагана).`
+    : '';
+  eChipsSet('speed', edit.speed);
+  if (it.kind === 'video') {
+    const { a, b } = readTrim();
+    const src = Math.max(0, Math.min(b, it.dur) - a);
+    $('#eSpeedHint').textContent = edit.speed === 1 ? '' : `Клип ${mmssText(src)} → ${mmssText(src / edit.speed)} болно. Дууны өндөр нам өөрчлөгдөхгүй.`;
+    eVideo.playbackRate = edit.speed;
+  }
 }
 function openItemEditor(i) {
   pvPause();
   const it = imgs.list[i];
-  edit = { i, text: it.text ? { ...it.text } : { text: '', pos: 'bottom', size: 'm', color: '#ffffff', box: true } };
+  edit = {
+    i, text: it.text ? { ...it.text } : { text: '', pos: 'bottom', size: 'm', color: '#ffffff', box: true },
+    look: it.look ? { ...it.look } : PLAIN_LOOK(), rot: it.rot || 0, kb: it.kb, speed: itemSpeed(it),
+  };
   $('#eTitle').textContent = `${i + 1}. ${it.kind === 'image' ? 'Зураг' : 'Видео'} засах`;
   $('#eVideoBox').hidden = it.kind !== 'video';
+  $('#eSpeedBox').hidden = it.kind !== 'video';
   $('#eImageBox').hidden = it.kind !== 'image';
   if (it.kind === 'video') {
     eVideo.src = it.url;
@@ -2269,8 +2553,10 @@ function openItemEditor(i) {
   chipsSet('size', edit.text.size);
   chipsSet('color', edit.text.color);
   $('#eBox').checked = edit.text.box;
+  showEditLook();
   $('#iEditSheet').hidden = false;
   updateEditLen();
+  showEditMotion();
   drawEditPreview();
 }
 function closeItemEditor() {
@@ -2308,26 +2594,61 @@ async function drawEditPreview() {
   c.height = Math.round(H * k);
   const g = c.getContext('2d');
   const tok = ++ePrevTok;
-  if (it.kind === 'image') {
-    try {
-      const bmp = await loadBitmap(it.file);
-      if (tok !== ePrevTok) return;
-      drawComposite(g, bmp, c.width, c.height, iFit());
-      if (bmp.close) bmp.close();
-    } catch (e) {
-      return toast(e.message, true);
-    }
-  } else {
-    drawComposite(g, eVideo, c.width, c.height, iFit());
+  // засварын утгуудтай түр зүйл (хөдөлгөөнийг урьдчилж харахад харуулахгүй)
+  const tmp = { ...it, text: edit.text, look: edit.look, rot: edit.rot, kb: 'none' };
+  try {
+    const prep = await prepItem(tmp, edit.i, c.width, c.height, iFit());
+    if (tok !== ePrevTok) return;
+    paintItem(g, c.width, c.height, tmp, prep, it.kind === 'video' ? eVideo : null, 0, iFit());
+  } catch (e) {
+    toast(e.message, true);
   }
-  drawText(g, c.width, c.height, edit.text);
 }
 eVideo.addEventListener('seeked', drawEditPreview);
 eVideo.addEventListener('loadeddata', drawEditPreview);
 eVideo.addEventListener('timeupdate', () => { if (!eVideo.paused) drawEditPreview(); });
-for (const el of [EF.from.m, EF.from.s, EF.to.m, EF.to.s]) el.addEventListener('input', updateEditLen);
-$('#eFromHere').addEventListener('click', () => { writeField(EF.from, eVideo.currentTime); updateEditLen(); });
-$('#eToHere').addEventListener('click', () => { writeField(EF.to, eVideo.currentTime); updateEditLen(); });
+for (const el of [EF.from.m, EF.from.s, EF.to.m, EF.to.s]) el.addEventListener('input', () => { updateEditLen(); showEditMotion(); });
+$('#eFromHere').addEventListener('click', () => { writeField(EF.from, eVideo.currentTime); updateEditLen(); showEditMotion(); });
+$('#eToHere').addEventListener('click', () => { writeField(EF.to, eVideo.currentTime); updateEditLen(); showEditMotion(); });
+document.querySelectorAll('#iEditSheet .chips[data-e]').forEach((box) =>
+  box.addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-v]');
+    if (!b || !edit) return;
+    const k = box.dataset.e;
+    const v = b.dataset.v;
+    if (k === 'f') edit.look.f = v;
+    else if (k === 'kb') edit.kb = v === 'auto' ? null : v;
+    else if (k === 'speed') edit.speed = +v;
+    showEditLook();
+    showEditMotion();
+    drawEditPreview();
+  })
+);
+for (const k of ['b', 'c', 's']) {
+  $('#e' + k.toUpperCase()).addEventListener('input', (e) => {
+    if (!edit) return;
+    edit.look[k] = +e.target.value;
+    showEditLook();
+    drawEditPreview();
+  });
+}
+$('#eRot').addEventListener('click', () => {
+  edit.rot = (edit.rot + 90) % 360;
+  showEditLook();
+  drawEditPreview();
+});
+$('#eLookReset').addEventListener('click', () => {
+  edit.look = PLAIN_LOOK();
+  edit.rot = 0;
+  showEditLook();
+  drawEditPreview();
+});
+$('#eLookAll').addEventListener('click', () => {
+  const l = isPlainLook(edit.look) ? null : { ...edit.look };
+  for (const x of imgs.list) x.look = l ? { ...l } : null;
+  toast(l ? `«${LOOK_NAMES[l.f]}» өнгийг бүх ${imgs.list.length} зүйлд хэрэглэлээ.` : 'Бүх зүйлийн өнгийг анхны байдалд нь буцаалаа.');
+  renderImages();
+});
 $('#eText').addEventListener('input', () => { edit.text.text = $('#eText').value; drawEditPreview(); });
 $('#eBox').addEventListener('change', () => { edit.text.box = $('#eBox').checked; drawEditPreview(); });
 document.querySelectorAll('#iEditSheet .chips[data-k]').forEach((box) =>
@@ -2359,6 +2680,10 @@ $('#eSave').addEventListener('click', () => {
   }
   const tx = edit.text;
   it.text = tx.text.trim() ? { ...tx } : null;
+  it.look = isPlainLook(edit.look) ? null : { ...edit.look };
+  it.rot = edit.rot;
+  if (it.kind === 'image') it.kb = edit.kb;
+  else it.speed = edit.speed;
   closeItemEditor();
   renderImages();
 });
@@ -2388,28 +2713,22 @@ $('#iExport').addEventListener('click', async () => {
       list, plan, W, H, fit, tType, audio, audioDur: imgs.audioDur, keepVid, bgVol, loop, fade, fps: IMG_FPS,
     }));
     if (wc !== FALLBACK) return wc;
-    // 1) зураг бүрийг W×H JPEG болгоно (тексттэй нь), видеоны текстийг тунгалаг PNG болгоно
-    const cv = document.createElement('canvas');
-    cv.width = W;
-    cv.height = H;
-    const ctx = cv.getContext('2d');
+    // 1) зураг бүрийг (шүүлтүүр, эргүүлэлттэй) JPEG болгоно. Хөдөлгөөнгүй зурагт текстийг шууд зурна,
+    //    бусад үед текстийг тунгалаг PNG давхарга болгоно. Хөдөлгөөнтэй зураг KBZ дахин том байна.
     const files = new Map();
+    const kbs = list.map((it, i) => kbOf(it, i));
+    const toBytes = async (c, type, q) => new Uint8Array(await (await new Promise((r) => c.toBlob(r, type, q))).arrayBuffer());
     for (let i = 0; i < list.length; i++) {
       const it = list[i];
       $('#busyLabel').textContent = `Бэлтгэж байна… (${i + 1}/${list.length})`;
       setBar(i / list.length);
+      const prep = await prepItem(it, i, W, H, fit);
       if (it.kind === 'image') {
-        const bmp = await loadBitmap(it.file);
-        drawComposite(ctx, bmp, W, H, fit);
-        if (bmp.close) bmp.close();
-        drawText(ctx, W, H, it.text);
-        const blob = await new Promise((r) => cv.toBlob(r, 'image/jpeg', 0.92));
-        files.set(`img${i}.jpg`, new Uint8Array(await blob.arrayBuffer()));
-      } else if (it.text) {
-        ctx.clearRect(0, 0, W, H);
-        drawText(ctx, W, H, it.text);
-        const blob = await new Promise((r) => cv.toBlob(r, 'image/png'));
-        files.set(`txt${i}.png`, new Uint8Array(await blob.arrayBuffer()));
+        if (kbs[i] === 'none' && prep.txt) prep.base.getContext('2d').drawImage(prep.txt, 0, 0);
+        files.set(`img${i}.jpg`, await toBytes(prep.base, 'image/jpeg', 0.92));
+        if (kbs[i] !== 'none' && prep.txt) files.set(`txt${i}.png`, await toBytes(prep.txt, 'image/png'));
+      } else if (prep.txt) {
+        files.set(`txt${i}.png`, await toBytes(prep.txt, 'image/png'));
       }
     }
     // 2) видео бичлэгүүдэд дуу байгаа эсэх
@@ -2443,6 +2762,18 @@ $('#iExport').addEventListener('click', async () => {
       // нэг зүйлийн [from, from+len] хэсгийг оролт + шүүлтүүр болгоно (шилжилтэд)
       const side = (i, from, len, k, label) => {
         const it = list[i];
+        const txt = files.has(`txt${i}.png`);
+        if (it.kind === 'image' && kbs[i] !== 'none') {
+          // Ken Burns: том зургаас кадр бүрт хэсгийг тайрч томруулна (урьдчилж харсантай ижил томьёо)
+          const args = ['-framerate', String(IMG_FPS), '-loop', '1', '-t', F(len + 0.5), '-i', `img${i}.jpg`];
+          if (txt) args.push('-i', `txt${i}.png`);
+          const zp = `[${k}:v]${kbFF(kbs[i], Math.round(from * IMG_FPS), Math.max(1, Math.round(lens[i] * IMG_FPS)), W, H)},format=yuv420p`;
+          return {
+            args,
+            n: txt ? 2 : 1,
+            chain: (txt ? `${zp}[${label}m];[${label}m][${k + 1}:v]overlay=0:0,format=yuv420p` : zp) + `,settb=AVTB,setpts=PTS-STARTPTS[${label}]`,
+          };
+        }
         if (it.kind === 'image') {
           return {
             // xfade гацахаас сэргийлж оролтыг бага зэрэг урт өгнө (гаралтыг кадрын тоогоор таслана)
@@ -2451,10 +2782,11 @@ $('#iExport').addEventListener('click', async () => {
             chain: `[${k}:v]format=yuv420p,fps=${IMG_FPS},settb=AVTB,setpts=PTS-STARTPTS[${label}]`,
           };
         }
-        const txt = files.has(`txt${i}.png`);
-        const args = ['-ss', F(it.trimStart + from), '-t', F(len + 0.3), '-i', pathOf.get(vidFiles[i])];
+        const sp = itemSpeed(it);
+        const args = ['-ss', F(it.trimStart + from * sp), '-t', F((len + 0.3) * sp), '-i', pathOf.get(vidFiles[i])];
         if (txt) args.push('-i', `txt${i}.png`);
-        const base = `[${k}:v]${videoFitFilter(W, H, fit, label)},fps=${IMG_FPS},format=yuv420p`;
+        const pre = (ROT_FF[it.rot] || '') + (sp !== 1 ? `setpts=(PTS-STARTPTS)/${sp},` : '');
+        const base = `[${k}:v]${pre}${videoFitFilter(W, H, fit, label)},${lookFF(lookMatrix(it.look))}fps=${IMG_FPS},format=yuv420p`;
         const chain = (txt ? `${base}[${label}m];[${label}m][${k + 1}:v]overlay=0:0,format=yuv420p` : base) +
           `,tpad=stop_mode=clone:stop_duration=0.3,settb=AVTB,setpts=PTS-STARTPTS[${label}]`;
         return { args, n: txt ? 2 : 1, chain };
@@ -2467,7 +2799,7 @@ $('#iExport').addEventListener('click', async () => {
         const bodyLen = lens[i] - Tin - Tout;
         const label = `Видео үүсгэж байна… (${i + 1}/${list.length})`;
         if (bodyLen > 0.04) {
-          if (it.kind === 'image') {
+          if (it.kind === 'image' && kbs[i] === 'none') {
             // зургийг богино клип болгож нэг удаа кодлоод, шаардлагатай уртаар давтана
             const Lc = Math.min(CLIP_SEC, bodyLen);
             const clip = `clip${i}.mp4`;
@@ -2520,8 +2852,9 @@ $('#iExport').addEventListener('click', async () => {
             const it = list[i];
             if (it.kind !== 'video' || !it.info || !it.info.acodec) continue;
             inputs.push('-i', pathOf.get(vidFiles[i]));
-            parts.push(`[${idx}:a:0]${AF},atrim=${F(it.trimStart)}:${F(it.trimStart + lens[i])},asetpts=PTS-STARTPTS,` +
-              `adelay=delays=${Math.round(starts[i] * 1000)}:all=1[v${i}]`);
+            const sp = itemSpeed(it);
+            parts.push(`[${idx}:a:0]${AF},atrim=${F(it.trimStart)}:${F(it.trimStart + lens[i] * sp)},asetpts=PTS-STARTPTS,` +
+              (sp !== 1 ? `atempo=${sp},` : '') + `adelay=delays=${Math.round(starts[i] * 1000)}:all=1[v${i}]`);
             labels.push(`[v${i}]`);
             idx++;
           }
@@ -2547,6 +2880,260 @@ $('#iExport').addEventListener('click', async () => {
   if (data.length > 50 * 1048576) resetFFmpeg();
   addResult(new Blob([data.buffer], { type: 'video/mp4' }), baseName(list[0].file.name) + '_видео.mp4', 'video', null, '#iResults');
 });
+
+/* ---- автоматаар хадгалах (IndexedDB): хуудсыг хаасан ч монтаж алга болохгүй ---- */
+const SAVE_MAX_FILE = 500 * 1048576; // үүнээс том файлыг хадгалахгүй (дахин оруулна)
+const SAVE_MAX_TOTAL = 1500 * 1048576;
+let dbp = null;
+function idb() {
+  return (dbp ||= new Promise((res, rej) => {
+    const r = indexedDB.open('video-voice-editor', 1);
+    r.onupgradeneeded = () => {
+      r.result.createObjectStore('files');
+      r.result.createObjectStore('meta');
+    };
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }).catch((e) => {
+    dbp = null;
+    throw e;
+  }));
+}
+async function idbReq(store, mode, fn) {
+  const db = await idb();
+  return new Promise((res, rej) => {
+    const tx = db.transaction(store, mode);
+    const r = fn(tx.objectStore(store));
+    tx.oncomplete = () => res(r && r.result);
+    tx.onerror = tx.onabort = () => rej(tx.error);
+  });
+}
+const idbGet = (st, k) => idbReq(st, 'readonly', (o) => o.get(k));
+const idbPut = (st, k, v) => idbReq(st, 'readwrite', (o) => o.put(v, k));
+const idbKeys = (st) => idbReq(st, 'readonly', (o) => o.getAllKeys());
+const idbDel = (st, k) => idbReq(st, 'readwrite', (o) => o.delete(k));
+const idbClear = async () => {
+  await idbReq('files', 'readwrite', (o) => o.clear());
+  await idbReq('meta', 'readwrite', (o) => o.clear());
+};
+
+let restorePending = false; // хадгалсан ажлыг сэргээх эсэхийг хэрэглэгч шийдээгүй
+let restoring = false;
+let saveTimer = 0;
+let saving = null;
+let saveAgain = false;
+function scheduleSave() {
+  if (restoring || !window.indexedDB) return;
+  if (restorePending && !imgs.list.length && !imgs.audio) return; // хоосон хуудас өмнөх ажлыг устгахгүй
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(runSave, 800);
+}
+async function runSave() {
+  if (saving) {
+    saveAgain = true;
+    return;
+  }
+  saving = saveProject()
+    .catch((e) => {
+      console.warn('[autosave]', e);
+      showSaved('err');
+    })
+    .finally(() => {
+      saving = null;
+      if (saveAgain) {
+        saveAgain = false;
+        runSave();
+      }
+    });
+}
+function projectSettings() {
+  const radio = (n) => document.querySelector(`input[name=${n}]:checked`).value;
+  return {
+    aspect: radio('iAspect'), fit: radio('iFit'), dur: radio('iDur'), per: $('#iPer').value,
+    trans: transType, transDur: $('#iTransDur').value, bgVol: $('#iBgVol').value,
+    loop: $('#iLoop').checked, vidSound: $('#iVidSound').checked, fade: $('#iFade').checked, kb: $('#iKb').checked,
+  };
+}
+async function saveProject() {
+  if (!imgs.list.length && !imgs.audio) {
+    await idbClear();
+    restorePending = false;
+    return showSaved(null);
+  }
+  restorePending = false;
+  $('#iRestore').hidden = true;
+  showSaved('saving');
+  const want = new Map();
+  const skipped = [];
+  let total = 0;
+  const keep = (fid, f) => {
+    if (want.has(fid)) return true;
+    if (f.size > SAVE_MAX_FILE || total + f.size > SAVE_MAX_TOTAL) {
+      skipped.push(f.name);
+      return false;
+    }
+    total += f.size;
+    want.set(fid, f);
+    return true;
+  };
+  const items = imgs.list.map((it) => ({
+    fid: it.fid, kind: it.kind, saved: keep(it.fid, it.file), name: it.file.name,
+    dur: it.dur, trimStart: it.trimStart, trimEnd: it.trimEnd, imgDur: it.imgDur, text: it.text,
+    look: it.look, rot: it.rot, kb: it.kb, speed: it.speed,
+  }));
+  let audio = null;
+  if (imgs.audio) {
+    imgs.audioFid ||= newFid();
+    audio = { fid: imgs.audioFid, saved: keep(imgs.audioFid, imgs.audio), name: imgs.audio.name, dur: imgs.audioDur };
+  }
+  const have = new Set(await idbKeys('files'));
+  for (const [fid, f] of want) {
+    if (have.has(fid)) continue;
+    try {
+      await idbPut('files', fid, { blob: f, name: f.name, type: f.type });
+    } catch (e) {
+      // санах ой дүүрсэн: энэ файлыг алгасна
+      console.warn('[autosave] файл хадгалагдсангүй', f.name, e);
+      want.delete(fid);
+      skipped.push(f.name);
+      for (const x of items) if (x.fid === fid) x.saved = false;
+      if (audio && audio.fid === fid) audio.saved = false;
+    }
+  }
+  for (const k of have) if (!want.has(k)) await idbDel('files', k);
+  await idbPut('meta', 'project', { v: 1, at: Date.now(), items, audio, settings: projectSettings() });
+  showSaved(skipped.length ? skipped : 'ok');
+}
+function showSaved(st) {
+  const el = $('#iSaved');
+  el.hidden = !st;
+  el.classList.toggle('err', Array.isArray(st) || st === 'err');
+  if (st === 'saving') el.textContent = 'Хадгалж байна…';
+  else if (st === 'ok') el.textContent = '✓ Энэ төхөөрөмж дээр автоматаар хадгалагдсан. Хуудсыг хаасан ч дараа нь үргэлжлүүлж болно.';
+  else if (st === 'err') el.textContent = 'Автоматаар хадгалж чадсангүй (хөтөчийн санах ой хүрэлцэхгүй эсвэл нууц горим).';
+  else if (Array.isArray(st)) el.textContent = `Хадгалагдсан, гэхдээ хэт том тул ${st.map((n) => `«${n}»`).join(', ')} хадгалагдаагүй. Дараа нь сэргээхэд дахин оруулах хэрэгтэй.`;
+}
+function whenText(ms) {
+  const d = new Date(ms);
+  const p2 = (n) => String(n).padStart(2, '0');
+  const today = new Date().toDateString() === d.toDateString();
+  return (today ? 'өнөөдөр' : `${d.getMonth() + 1}-р сарын ${d.getDate()}`) + `, ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+}
+async function checkSavedProject() {
+  if (!window.indexedDB) return;
+  let pr;
+  try {
+    pr = await idbGet('meta', 'project');
+  } catch {
+    return;
+  }
+  if (!pr || !pr.items || (!pr.items.length && !pr.audio) || imgs.list.length) return;
+  restorePending = true;
+  const nI = pr.items.filter((x) => x.kind === 'image').length;
+  const nV = pr.items.length - nI;
+  const parts = [];
+  if (nI) parts.push(`${nI} зураг`);
+  if (nV) parts.push(`${nV} видео`);
+  if (pr.audio) parts.push('арын дуу');
+  $('#iRestoreInfo').textContent = `${parts.join(', ')} · ${whenText(pr.at)}. Шинээр эхлүүлбэл өмнөхийг дарж хадгална.`;
+  $('#iRestore').hidden = false;
+  if ($('#tab-image').hidden) toast('Өмнөх монтаж хадгалагдсан байна. «Зураг» хэсэгт орж үргэлжлүүлнэ үү.');
+}
+async function restoreProject() {
+  const pr = await idbGet('meta', 'project');
+  if (!pr) return;
+  restoring = true;
+  const missing = [];
+  const fileOf = async (x) => {
+    if (!x.saved) {
+      missing.push(x.name);
+      return null;
+    }
+    const r = await idbGet('files', x.fid);
+    if (!r) {
+      missing.push(x.name);
+      return null;
+    }
+    return new File([r.blob], r.name, { type: r.type });
+  };
+  try {
+    const st = pr.settings || {};
+    const setRadio = (n, v) => {
+      const r = document.querySelector(`input[name=${n}][value="${v}"]`);
+      if (r) r.checked = true;
+    };
+    setRadio('iAspect', st.aspect);
+    setRadio('iFit', st.fit);
+    if (st.per) $('#iPer').value = st.per;
+    if (st.trans && TRANS_NAMES[st.trans]) {
+      transType = st.trans;
+      $('#iTrans').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.t === st.trans));
+    }
+    if (st.transDur) {
+      $('#iTransDur').value = st.transDur;
+      $('#iTransDurV').textContent = (+st.transDur).toFixed(1) + ' сек';
+    }
+    if (st.bgVol) {
+      $('#iBgVol').value = st.bgVol;
+      $('#iBgVolV').textContent = st.bgVol + '%';
+    }
+    for (const [id, k] of [['#iLoop', 'loop'], ['#iVidSound', 'vidSound'], ['#iFade', 'fade'], ['#iKb', 'kb']]) {
+      if (typeof st[k] === 'boolean') $(id).checked = st[k];
+    }
+    const items = [];
+    for (const x of pr.items) {
+      const f = await fileOf(x);
+      if (!f) continue;
+      items.push({
+        kind: x.kind, file: f, fid: x.fid, url: URL.createObjectURL(f), dur: x.dur || 0, info: null,
+        trimStart: x.trimStart || 0, trimEnd: x.trimEnd ?? null, imgDur: x.imgDur ?? null, text: x.text || null,
+        look: x.look || null, rot: x.rot || 0, kb: x.kb ?? null, speed: x.speed || 1,
+      });
+    }
+    imgs.list.push(...items);
+    if (pr.audio) {
+      const f = await fileOf(pr.audio);
+      if (f) {
+        imgs.audio = f;
+        imgs.audioFid = pr.audio.fid;
+        imgs.audioDur = pr.audio.dur || (await mediaDuration(f));
+        $('#iAudioInfo').hidden = false;
+        $('#iAudioName').textContent = f.name;
+        $('#iAudioDur').textContent = imgs.audioDur ? '· ' + mmssText(imgs.audioDur) : '';
+        $('#iAudioText').textContent = 'Өөр дуу сонгох';
+        pvSetMusic();
+      }
+    }
+    setRadio('iDur', st.dur);
+    restorePending = false;
+    $('#iRestore').hidden = true;
+    showTab('image');
+    renderImages();
+    for (const it of items) if (it.kind === 'video' && !it.dur) loadItemDuration(it);
+    if (missing.length) toast(`${missing.map((n) => `«${n}»`).join(', ')} хадгалагдаагүй байсан тул дахин оруулна уу.`, true);
+    else toast('Өмнөх ажлаа үргэлжлүүлж байна.');
+  } finally {
+    restoring = false;
+  }
+  scheduleSave();
+}
+$('#iRestoreGo').addEventListener('click', () =>
+  restoreProject().catch((e) => {
+    restoring = false;
+    toast('Сэргээж чадсангүй: ' + e.message, true);
+  })
+);
+$('#iRestoreDrop').addEventListener('click', async () => {
+  $('#iRestore').hidden = true;
+  restorePending = false;
+  try {
+    await idbClear();
+  } catch {}
+  toast('Өмнөх ажлыг устгалаа.');
+});
+// тохиргооны аливаа өөрчлөлтийг хадгална (дараалал, засварын өөрчлөлт нь updateImageUI-гаар дамжина)
+$('#iEditor').addEventListener('change', scheduleSave);
+$('#iBgVol').addEventListener('change', scheduleSave);
 
 /* ------------------------------------------------------------------ */
 /* Файл чирж оруулах (компьютер)                                       */
@@ -2582,3 +3169,4 @@ window.addEventListener('drop', async (e) => {
 
 updateAudioView();
 updateAudioUI();
+checkSavedProject();
